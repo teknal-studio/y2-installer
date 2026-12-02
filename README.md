@@ -1,4 +1,4 @@
-# y2-installer
+# TEKNAL STUDIO Y2 Updater
 
 **Your crate in your pocket.**
 
@@ -25,3 +25,9 @@ Planned for later: a guide to how the Y2 works, updates, and a way to send bug r
 This repo contains no firmware. The app downloads Innioasis's stock firmware on your own computer and applies our changes there.
 
 This project is not affiliated with rekordbox, AlphaTheta, Pioneer DJ or Innioasis.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.
+
+The license covers the code. The TEKNAL STUDIO name and logos are not licensed for reuse: if you publish your own version of this app, give it your own name and artwork.
