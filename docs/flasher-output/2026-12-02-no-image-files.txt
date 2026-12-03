@@ -1,0 +1,5 @@
+[STEP] WAITING
+[PROGRESS] 8
+[LOG] Initializing mtkclient...
+[LOG] Error: scatter file has no downloadable partitions
+[RESULT] 0 NO_IMAGE_FILES
