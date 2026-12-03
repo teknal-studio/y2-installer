@@ -1,0 +1,8 @@
+[LIBUSB] path=<app>/y2-flash/_internal/mtkclient/mtkclient/Darwin/libusb-1.0.dylib loaded=1
+[STEP] PLEASE_WAIT
+[PROGRESS] 0
+[ACTION] Initializing mtkclient...
+[LOG] Initializing mtkclient...
+[RESULT] 0 NO_IMAGE_FILES
+2026-12-02 23:07:23,817 INFO src.mtk_api: MTKClient libusb library: <app>/y2-flash/_internal/mtkclient/mtkclient/Darwin/libusb-1.0.dylib
+2026-12-02 23:07:23,820 INFO src.sleep_inhibit: Holding the system awake (install session)

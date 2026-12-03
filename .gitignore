@@ -6,5 +6,10 @@ node_modules
 .env
 .env.*
 !.env.example
+/flasher/upstream
+/flasher/.venv
+/flasher/build
+/flasher/dist
+/src-tauri/binaries
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*

@@ -23,6 +23,15 @@ jobs:
           node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the bundled flasher
+        run: flasher/build.sh
+      - name: The flasher refuses an empty folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/empty"
+          out="$(src-tauri/binaries/y2-flash/y2-flash --flash-cli "$RUNNER_TEMP/empty" none.txt MT6582 || true)"
+          echo "$out"
+          echo "$out" | grep -q '^\[RESULT\] 0 NO_IMAGE_FILES$'
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
