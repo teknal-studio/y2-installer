@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use futures_util::StreamExt;
 use reqwest::StatusCode;
-use reqwest::header::RANGE;
+use reqwest::header::{CONTENT_RANGE, RANGE};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
@@ -21,7 +21,9 @@ pub const KIT_BASE: &str = "https://github.com/teknal-studio/y2-rekordbox-player
 pub struct Want<'a> {
     pub url: &'a str,
     pub sha256: &'a str,
-    /// The size, when the manifest says; otherwise the server's word is used.
+    /// The size, when the manifest says: the download is stopped if it goes
+    /// past it. Without one the server's word is used and there is no cap,
+    /// so give one for anything large.
     pub size: Option<u64>,
 }
 
@@ -62,8 +64,20 @@ pub async fn latest_manifest(base: &str) -> Result<String, Error> {
     let fail = |e: reqwest::Error| failed(&url, e);
     let response = client()?.get(&url).send().await.map_err(fail)?;
     let response = response.error_for_status().map_err(fail)?;
-    response.text().await.map_err(fail)
+    let mut text = Vec::new();
+    let mut body = response.bytes_stream();
+    while let Some(chunk) = body.next().await {
+        text.extend_from_slice(&chunk.map_err(fail)?);
+        if text.len() > MANIFEST_MAX {
+            return Err(Error::Download { url, reason: "the manifest is too big".into() });
+        }
+    }
+    String::from_utf8(text)
+        .map_err(|_| Error::Download { url, reason: "the manifest isn't text".into() })
 }
+
+/// A real manifest is a few kilobytes.
+const MANIFEST_MAX: usize = 1024 * 1024;
 
 pub fn patch_url(base: &str, tag: &str, name: &str) -> String {
     format!("{base}/releases/download/{tag}/{name}")
@@ -76,7 +90,11 @@ async fn download(
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<(), Error> {
     let fail = |e: reqwest::Error| failed(want.url, e);
-    let have = fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
+    let mut have = fs::metadata(part).await.map(|m| m.len()).unwrap_or(0);
+    if want.size.is_some_and(|size| have > size) {
+        fs::remove_file(part).await?;
+        have = 0;
+    }
 
     let mut request = client()?.get(want.url);
     if have > 0 {
@@ -86,6 +104,21 @@ async fn download(
     let (mut written, mut file) = match response.status() {
         // the rest of the file
         StatusCode::PARTIAL_CONTENT => {
+            let from = response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("bytes "))
+                .and_then(|v| v.split('-').next())
+                .and_then(|n| n.parse::<u64>().ok());
+            if from != Some(have) {
+                // not the part we asked for: start again next time
+                fs::remove_file(part).await?;
+                return Err(Error::Download {
+                    url: want.url.to_string(),
+                    reason: "the server sent a different part of the file".into(),
+                });
+            }
             (have, OpenOptions::new().append(true).open(part).await?)
         }
         // nothing after what we have: it is already whole (or wrong, which
@@ -115,8 +148,15 @@ async fn download(
                 return Err(fail(e));
             }
         };
-        file.write_all(&chunk).await?;
         written += chunk.len() as u64;
+        if want.size.is_some_and(|size| written > size) {
+            // more than the file is meant to hold: it can't be the right
+            // file, and a server that never stops must not fill the disk
+            drop(file);
+            fs::remove_file(part).await?;
+            return Err(Error::Checksum { name: file_name(want.url) });
+        }
+        file.write_all(&chunk).await?;
         progress(written, total.max(written));
     }
     file.flush().await?;

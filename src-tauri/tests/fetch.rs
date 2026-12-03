@@ -118,6 +118,35 @@ async fn missing_file_is_a_download_error() {
 }
 
 #[tokio::test]
+async fn a_download_bigger_than_its_stated_size_is_stopped() {
+    // a server that keeps sending must not fill the disk
+    let c = case();
+    let url = format!("{}/rom.zip", c.server.url);
+    let r = fetch(Want { url: &url, sha256: &c.sha, size: Some(1000) }, c.cache.path(), &|_, _| {})
+        .await;
+    assert!(matches!(r, Err(Error::Checksum { .. })), "{r:?}");
+    assert!(c.cached().is_empty(), "{:?}", c.cached());
+    assert_eq!(c.server.requests().len(), 1, "no point fetching it again");
+}
+
+#[tokio::test]
+async fn the_stated_size_is_honoured_when_right() {
+    let c = case();
+    let url = format!("{}/rom.zip", c.server.url);
+    let path = fetch(Want { url: &url, sha256: &c.sha, size: Some(300_000) }, c.cache.path(), &|_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(fs::read(path).unwrap(), c.body);
+}
+
+#[tokio::test]
+async fn a_huge_manifest_is_refused() {
+    let server = Server::start();
+    server.put("/releases/latest/download/manifest.json", &vec![b' '; 2 * 1024 * 1024]);
+    assert!(matches!(latest_manifest(&server.url).await, Err(Error::Download { .. })));
+}
+
+#[tokio::test]
 async fn progress_reaches_total() {
     let c = case();
     let seen = Mutex::new(Vec::new());
