@@ -19,6 +19,27 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util"] }
+futures-util = "0.3"
+zstd = { version = "0.13", features = ["experimental"] }
+memmap2 = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+flate2 = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+# The splash code draws 40 frames a pixel at a time: unoptimised, its tests
+# take minutes.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1
 
 [profile.release]
 codegen-units = 1
