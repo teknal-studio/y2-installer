@@ -259,3 +259,19 @@ fn progress_ends_at_the_total() {
     let total: u64 = m.files.iter().map(|f| f.size).sum();
     assert_eq!(*seen.last().unwrap(), (total, total));
 }
+
+/// By hand, with real files that never enter this repo:
+/// `Y2_KIT_DIR` (manifest.json and the patches) and `Y2_STOCK_ZIP`.
+/// Run under `/usr/bin/time -l` to see the peak memory.
+#[test]
+#[ignore]
+fn assembles_the_real_kit() {
+    let kit = PathBuf::from(std::env::var("Y2_KIT_DIR").expect("set Y2_KIT_DIR"));
+    let stock = PathBuf::from(std::env::var("Y2_STOCK_ZIP").expect("set Y2_STOCK_ZIP"));
+    let m = manifest::parse(&fs::read_to_string(kit.join("manifest.json")).unwrap()).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let started = std::time::Instant::now();
+    assemble(&stock, &|name| kit.join(name), &m, out.path(), &|_, _| {}).unwrap();
+    println!("assembled {} files in {:.1?}", m.files.len(), started.elapsed());
+    assert_eq!(names(out.path()).len(), m.files.len());
+}
