@@ -1,0 +1,28 @@
+[package]
+name = "y2-updater"
+version = "0.1.0"
+description = "TEKNAL STUDIO Y2 Updater"
+authors = ["TEKNAL STUDIO"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+
+[lib]
+# A lib name of its own, so it doesn't clash with the binary on Windows
+# (https://github.com/rust-lang/cargo/issues/8519).
+name = "y2_updater"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
