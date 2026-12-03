@@ -1,0 +1,150 @@
+//! Downloads: resumed after a break, checked by SHA-256, cached by it.
+mod common;
+
+use std::fs;
+use std::sync::Mutex;
+
+use common::{Server, noise};
+use y2_updater::error::Error;
+use y2_updater::fetch::{Want, fetch, latest_manifest, patch_url};
+use y2_updater::hash::sha256_bytes;
+
+struct Case {
+    server: Server,
+    body: Vec<u8>,
+    sha: String,
+    cache: tempfile::TempDir,
+}
+
+fn case() -> Case {
+    let server = Server::start();
+    let body = noise(300_000, 1);
+    server.put("/rom.zip", &body);
+    Case { sha: sha256_bytes(&body), server, body, cache: tempfile::tempdir().unwrap() }
+}
+
+impl Case {
+    async fn get(&self) -> Result<std::path::PathBuf, Error> {
+        let url = format!("{}/rom.zip", self.server.url);
+        fetch(Want { url: &url, sha256: &self.sha, size: None }, self.cache.path(), &|_, _| {}).await
+    }
+    fn cached(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.cache.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[tokio::test]
+async fn downloads_and_verifies() {
+    let c = case();
+    let path = c.get().await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), c.body);
+    assert_eq!(c.cached(), vec![c.sha.clone()]);
+}
+
+#[tokio::test]
+async fn cached_file_is_not_fetched_again() {
+    let c = case();
+    c.get().await.unwrap();
+    c.get().await.unwrap();
+    assert_eq!(c.server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn resumes_a_partial_download() {
+    let c = case();
+    c.server.state.lock().unwrap().cut_next_after = Some(100_000);
+    let first = c.get().await;
+    assert!(matches!(first, Err(Error::Download { .. })), "{first:?}");
+    let path = c.get().await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), c.body);
+    let requests = c.server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].1.as_deref(), Some("bytes=100000-"));
+}
+
+#[tokio::test]
+async fn server_without_range_restarts() {
+    let c = case();
+    {
+        let mut st = c.server.state.lock().unwrap();
+        st.cut_next_after = Some(100_000);
+        st.honor_range = false;
+    }
+    assert!(c.get().await.is_err());
+    let path = c.get().await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), c.body);
+}
+
+#[tokio::test]
+async fn wrong_hash_is_deleted_and_retried_once() {
+    let c = case();
+    c.server.put("/rom.zip", &noise(300_000, 2)); // not what the SHA-256 says
+    let r = c.get().await;
+    assert!(matches!(r, Err(Error::Checksum { .. })), "{r:?}");
+    assert_eq!(c.server.requests().len(), 2);
+    assert!(c.cached().is_empty(), "{:?}", c.cached());
+}
+
+#[tokio::test]
+async fn damaged_cache_file_is_refetched() {
+    let c = case();
+    let path = c.get().await.unwrap();
+    fs::write(&path, b"damaged").unwrap();
+    let path = c.get().await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), c.body);
+}
+
+#[tokio::test]
+async fn a_finished_part_file_needs_no_more_bytes() {
+    // the download completed but the app stopped before checking it
+    let c = case();
+    fs::write(c.cache.path().join(format!("{}.part", c.sha)), &c.body).unwrap();
+    let path = c.get().await.unwrap();
+    assert_eq!(fs::read(&path).unwrap(), c.body);
+}
+
+#[tokio::test]
+async fn missing_file_is_a_download_error() {
+    let c = case();
+    let url = format!("{}/nope", c.server.url);
+    let r = fetch(Want { url: &url, sha256: &c.sha, size: None }, c.cache.path(), &|_, _| {}).await;
+    assert!(matches!(r, Err(Error::Download { .. })), "{r:?}");
+    assert!(c.cached().is_empty());
+}
+
+#[tokio::test]
+async fn progress_reaches_total() {
+    let c = case();
+    let seen = Mutex::new(Vec::new());
+    let url = format!("{}/rom.zip", c.server.url);
+    fetch(Want { url: &url, sha256: &c.sha, size: None }, c.cache.path(), &|done, total| {
+        seen.lock().unwrap().push((done, total))
+    })
+    .await
+    .unwrap();
+    let seen = seen.into_inner().unwrap();
+    assert_eq!(*seen.last().unwrap(), (300_000, 300_000));
+    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0));
+}
+
+#[tokio::test]
+async fn latest_manifest_comes_from_the_latest_release() {
+    let server = Server::start();
+    server.put("/releases/latest/download/manifest.json", b"{\"schema\": 1}");
+    assert_eq!(latest_manifest(&server.url).await.unwrap(), "{\"schema\": 1}");
+    let empty = Server::start();
+    assert!(matches!(latest_manifest(&empty.url).await, Err(Error::Download { .. })));
+}
+
+#[test]
+fn patch_url_names_the_tag() {
+    assert_eq!(
+        patch_url("https://github.com/o/r", "v1.0.0", "system.img.patch"),
+        "https://github.com/o/r/releases/download/v1.0.0/system.img.patch"
+    );
+}
