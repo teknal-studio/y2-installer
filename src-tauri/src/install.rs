@@ -107,6 +107,23 @@ pub fn check_logo(path: &Path) -> Result<(), Error> {
     splash::load_logo(path).map(|_| ())
 }
 
+/// The widest a preview needs to be: the drawn player's screen, twice over.
+const PREVIEW_WIDTH: u32 = 480;
+
+/// The logo as the player will show it, trimmed, as a PNG data URL the
+/// screens can draw. Refuses what `check_logo` refuses.
+pub fn logo_preview(path: &Path) -> Result<String, Error> {
+    use base64::Engine;
+    let mut logo = image::DynamicImage::ImageRgba8(splash::load_logo(path)?);
+    if logo.width() > PREVIEW_WIDTH {
+        logo = logo.resize(PREVIEW_WIDTH, u32::MAX, image::imageops::FilterType::Triangle);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    logo.write_to(&mut png, image::ImageFormat::Png).map_err(std::io::Error::other)?;
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    Ok(format!("data:image/png;base64,{data}"))
+}
+
 /// What the app knows about the install in progress, if any.
 #[derive(Default)]
 pub struct Session {

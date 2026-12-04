@@ -17,7 +17,7 @@ pub fn run() {
     use std::sync::Arc;
     use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(install::Session::new()))
         .invoke_handler(tauri::generate_handler![
             commands::check_logo,

@@ -19,7 +19,7 @@ use y2_updater::error::{Error, Failure};
 use y2_updater::flasher::{BusyProgram, FlashEvent, Flasher};
 use y2_updater::hash::sha256_bytes;
 use y2_updater::install::{
-    check_logo, downloads_dir, install, Dirs, Event, KitSource, Options, Session, Step, NEED_FREE,
+    check_logo, downloads_dir, install, logo_preview, Dirs, Event, KitSource, Options, Session, Step, NEED_FREE,
 };
 use y2_updater::splash::{H, W};
 
@@ -534,6 +534,41 @@ fn check_logo_accepts_an_image_and_refuses_text() {
     let text = w.dir.path().join("notes.txt");
     fs::write(&text, "hello").unwrap();
     assert!(matches!(check_logo(&text), Err(Error::BadLogo(_))));
+}
+
+/// The picture a preview URL carries.
+fn preview_image(url: &str) -> image::RgbaImage {
+    use base64::Engine;
+    let data = url.strip_prefix("data:image/png;base64,").expect("a PNG data URL");
+    let png = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+    image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap().to_rgba8()
+}
+
+#[test]
+fn the_preview_is_the_logo_as_the_player_will_show_it() {
+    let w = World::new();
+    let shown = preview_image(&logo_preview(&w.logo()).unwrap());
+    assert_eq!(shown.dimensions(), (200, 100));
+    assert_eq!(shown.get_pixel(10, 10).0, [18, 238, 219, 255]);
+
+    // trimmed to what can be seen, and no wider than the screen needs
+    let big = w.dir.path().join("big.png");
+    let mut img = image::RgbaImage::new(1400, 500);
+    for x in 100..1300 {
+        for y in 100..400 {
+            img.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+        }
+    }
+    img.save(&big).unwrap();
+    assert_eq!(preview_image(&logo_preview(&big).unwrap()).dimensions(), (480, 120));
+}
+
+#[test]
+fn no_preview_of_a_file_that_is_not_an_image() {
+    let w = World::new();
+    let text = w.dir.path().join("notes.txt");
+    fs::write(&text, "hello").unwrap();
+    assert!(matches!(logo_preview(&text), Err(Error::BadLogo(_))));
 }
 
 #[test]

@@ -57,10 +57,11 @@ mod dev {
     }
 }
 
-/// Can this image be used as the boot logo?
+/// Can this image be used as the boot logo? If so, how the player will show
+/// it, as a picture the screen can draw.
 #[tauri::command]
-pub async fn check_logo(path: String) -> Result<(), Failure> {
-    tokio::task::spawn_blocking(move || install::check_logo(Path::new(&path)))
+pub async fn check_logo(path: String) -> Result<String, Failure> {
+    tokio::task::spawn_blocking(move || install::logo_preview(Path::new(&path)))
         .await
         .map_err(|e| Error::Io(std::io::Error::other(e)).failure())?
         .map_err(|e| e.failure())

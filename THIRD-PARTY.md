@@ -20,6 +20,13 @@ built from other people's work. `flasher/README.md` says how it is built.
 
 Exact versions are in `flasher/requirements.txt` and `flasher/PIN`.
 
+The app's two typefaces ship inside it:
+
+| Typeface | Licence | Source |
+|---|---|---|
+| Chakra Petch (The Chakra Petch Project Authors) | OFL-1.1 | <https://github.com/m4rc1e/Chakra-Petch> |
+| Atkinson Hyperlegible Next (The Atkinson Hyperlegible Next Project Authors) | OFL-1.1 | <https://github.com/googlefonts/atkinson-hyperlegible-next> |
+
 ## Notes
 
 **Updater CE's licence line.** Its `LICENSE` says the code in `src/` "is
