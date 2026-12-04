@@ -3,6 +3,7 @@
 pub mod assemble;
 pub mod error;
 pub mod fetch;
+pub mod flasher;
 pub mod hash;
 pub mod manifest;
 pub mod splash;
