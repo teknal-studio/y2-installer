@@ -1,0 +1,620 @@
+//! The whole install as one run: fetch, build, logo, flash, with progress.
+//! A local server stands in for the release, a recorder for the flasher.
+//! Synthetic files only, never firmware.
+#![cfg(unix)]
+mod common;
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{noise, Server};
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
+use serde_json::{json, Value};
+use y2_updater::error::{Error, Failure};
+use y2_updater::flasher::{BusyProgram, FlashEvent, Flasher};
+use y2_updater::hash::sha256_bytes;
+use y2_updater::install::{
+    check_logo, downloads_dir, install, Dirs, Event, KitSource, Options, Session, Step, NEED_FREE,
+};
+use y2_updater::splash::{H, W};
+
+const SCATTER: &[u8] = b"- partition_name: ANDROID\n  file_name: system.img\n";
+/// The real slot's size: forty JPEG frames have to fit.
+const SLOT: u64 = 658_280;
+const RANGES: [(u64, u64); 2] = [(4096, 300_000), (400_000, 358_280)];
+
+/// An MTK logo.bin holding these raw images (see tests/splash.rs).
+fn make_logo_bin(images: &[Vec<u8>]) -> Vec<u8> {
+    let blobs: Vec<Vec<u8>> = images
+        .iter()
+        .map(|i| {
+            let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
+            e.write_all(i).unwrap();
+            e.finish().unwrap()
+        })
+        .collect();
+    let n = blobs.len() as u32;
+    let mut offs = Vec::new();
+    let mut pos = 8 + 4 * n;
+    for b in &blobs {
+        offs.push(pos);
+        pos += b.len() as u32;
+    }
+    let mut body = Vec::new();
+    body.extend(n.to_le_bytes());
+    body.extend(pos.to_le_bytes());
+    for o in offs {
+        body.extend(o.to_le_bytes());
+    }
+    for b in &blobs {
+        body.extend(b);
+    }
+    let mut out = Vec::new();
+    out.extend(0x5888_1688u32.to_le_bytes());
+    out.extend((body.len() as u32).to_le_bytes());
+    out.extend(b"LOGO");
+    out.resize(40, 0);
+    out.resize(512, 0xFF);
+    out.extend(body);
+    out
+}
+
+/// One flash: the scatter name, and every file in the folder by name.
+type Flashed = (String, HashMap<String, Vec<u8>>);
+
+/// A flasher that keeps what it was handed and plays back a script.
+struct Recorder {
+    session: Arc<Session>,
+    script: Vec<FlashEvent>,
+    busy: Mutex<Vec<BusyProgram>>,
+    quits: Mutex<usize>,
+    flashes: Mutex<Vec<Flashed>>,
+    /// could the app be quit, after each scripted line
+    could_quit: Mutex<Vec<bool>>,
+}
+
+impl Flasher for Recorder {
+    fn busy_programs(&self) -> Vec<BusyProgram> {
+        self.busy.lock().unwrap().clone()
+    }
+
+    fn quit(&self, _programs: &[BusyProgram]) -> Result<(), Error> {
+        *self.quits.lock().unwrap() += 1;
+        self.busy.lock().unwrap().clear();
+        Ok(())
+    }
+
+    fn flash(
+        &self,
+        rom: &Path,
+        scatter: &str,
+        _wait: Duration,
+        on: &mut dyn FnMut(FlashEvent),
+    ) -> Result<(), Error> {
+        let files = fs::read_dir(rom)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .map(|e| (e.file_name().into_string().unwrap(), fs::read(e.path()).unwrap()))
+            .collect();
+        self.flashes.lock().unwrap().push((scatter.to_string(), files));
+        let mut result = None;
+        for event in &self.script {
+            if let FlashEvent::Result { ok, code } = event {
+                result = Some((*ok, code.clone()));
+            }
+            on(event.clone());
+            self.could_quit.lock().unwrap().push(self.session.can_quit());
+        }
+        match result {
+            Some((true, _)) => Ok(()),
+            Some((false, code)) => Err(Error::Flash(code)),
+            None => Err(Error::Flash("NO_RESULT".into())),
+        }
+    }
+}
+
+fn good_run() -> Vec<FlashEvent> {
+    vec![
+        FlashEvent::Step("PLEASE_WAIT".into()),
+        FlashEvent::Progress(0),
+        FlashEvent::Step("DETECT".into()),
+        FlashEvent::Progress(12),
+        FlashEvent::Progress(50),
+        FlashEvent::Result { ok: true, code: "FLASH_OK".into() },
+    ]
+}
+
+/// A release on a local server, a seeded cache, and somewhere to work.
+struct World {
+    server: Server,
+    dir: tempfile::TempDir,
+    session: Arc<Session>,
+    events: Arc<Mutex<Vec<Event>>>,
+    manifest: Value,
+    /// the ROM the release should produce
+    rom: HashMap<String, Vec<u8>>,
+}
+
+impl World {
+    fn new() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let stock_system = noise(1024 * 1024, 7);
+        let mut new_system = stock_system.clone();
+        new_system[2_000..9_000].copy_from_slice(&b"rockbox".repeat(1000));
+        let boot = vec![0u8; (W * H * 2) as usize];
+        let logo_bin = make_logo_bin(&[boot.clone(), vec![7u8; 64], boot]);
+
+        // the stock zip, already in the cache: its real address is https
+        let zip_path = dir.path().join("stock.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, data) in [
+            ("rom/scatter.txt", SCATTER),
+            ("rom/preloader.bin", b"preloader".as_slice()),
+            ("rom/logo.bin", &logo_bin),
+            ("rom/system.img", &stock_system),
+        ] {
+            zip.start_file(name, opts).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+        let stock_zip = fs::read(&zip_path).unwrap();
+
+        let mut patch = Vec::new();
+        let mut enc = zstd::stream::write::Encoder::with_ref_prefix(&mut patch, 19, &stock_system).unwrap();
+        enc.long_distance_matching(true).unwrap();
+        enc.write_all(&new_system).unwrap();
+        enc.finish().unwrap();
+
+        let plain = |name: &str, data: &[u8]| json!({"name": name, "size": data.len(), "sha256": sha256_bytes(data)});
+        let manifest = json!({
+            "schema": 1, "kit_version": "1.0.0",
+            "source": {"repo": "o/r", "tag": "v1.0.0"},
+            "stock": {"url": "https://example.invalid/stock.zip",
+                      "sha256": sha256_bytes(&stock_zip), "size": stock_zip.len()},
+            "scatter": "scatter.txt",
+            "files": [
+                plain("scatter.txt", SCATTER),
+                plain("preloader.bin", b"preloader"),
+                plain("logo.bin", &logo_bin),
+                {"name": "system.img", "size": new_system.len(),
+                 "sha256": sha256_bytes(&new_system),
+                 "stock_sha256": sha256_bytes(&stock_system),
+                 "patch": {"name": "system.img.patch", "size": patch.len(),
+                           "sha256": sha256_bytes(&patch)}}
+            ],
+            "bootanimation": {"file": "system.img", "size": SLOT, "ranges": RANGES}
+        });
+
+        let server = Server::start();
+        server.put("/releases/download/v1.0.0/system.img.patch", &patch);
+        let world = World {
+            server,
+            dir,
+            session: Arc::new(Session::new()),
+            events: Arc::default(),
+            manifest,
+            rom: HashMap::from([
+                ("scatter.txt".to_string(), SCATTER.to_vec()),
+                ("preloader.bin".to_string(), b"preloader".to_vec()),
+                ("logo.bin".to_string(), logo_bin),
+                ("system.img".to_string(), new_system),
+            ]),
+        };
+        world.publish();
+        let downloads = downloads_dir(&world.dirs());
+        fs::create_dir_all(&downloads).unwrap();
+        fs::write(downloads.join(sha256_bytes(&stock_zip)), &stock_zip).unwrap();
+        fs::write(world.dir.path().join("system.img.patch"), &patch).unwrap();
+        world
+    }
+
+    /// Put the manifest, as it is now, on the server and in the kit folder.
+    fn publish(&self) {
+        let text = self.manifest.to_string();
+        self.server.put("/releases/latest/download/manifest.json", text.as_bytes());
+        fs::write(self.dir.path().join("manifest.json"), text).unwrap();
+    }
+
+    fn dirs(&self) -> Dirs {
+        Dirs { cache: self.dir.path().join("cache"), work: self.dir.path().join("work") }
+    }
+
+    fn options(&self) -> Options {
+        Options::new(self.dirs())
+    }
+
+    fn release(&self) -> KitSource {
+        KitSource::Release { base: self.server.url.clone() }
+    }
+
+    fn recorder(&self, script: Vec<FlashEvent>) -> Recorder {
+        Recorder {
+            session: self.session.clone(),
+            script,
+            busy: Mutex::default(),
+            quits: Mutex::default(),
+            flashes: Mutex::default(),
+            could_quit: Mutex::default(),
+        }
+    }
+
+    async fn run(&self, opts: Options, flasher: &Recorder) -> Result<(), Error> {
+        let events = self.events.clone();
+        install(&self.session, opts, flasher, self.release(), &move |e| events.lock().unwrap().push(e))
+            .await
+    }
+
+    fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
+    }
+
+    /// The events that mark a line on screen 3 starting or finishing.
+    fn marks(&self) -> Vec<Event> {
+        self.events().into_iter().filter(|e| !matches!(e, Event::Progress(..))).collect()
+    }
+
+    fn requests_for(&self, what: &str) -> usize {
+        self.server.requests().iter().filter(|(path, _)| path.contains(what)).count()
+    }
+
+    fn logo(&self) -> PathBuf {
+        let path = self.dir.path().join("logo.png");
+        let mut img = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
+        for x in 0..100 {
+            for y in 0..100 {
+                img.put_pixel(x, y, image::Rgba([18, 238, 219, 255]));
+            }
+        }
+        img.save(&path).unwrap();
+        path
+    }
+}
+
+fn failure(e: &Event) -> &Failure {
+    match e {
+        Event::Failed(f) => f,
+        other => panic!("expected a failure, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn default_logo_flashes_the_kit_byte_for_byte() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    w.run(w.options(), &flasher).await.unwrap();
+    let flashes = flasher.flashes.lock().unwrap();
+    assert_eq!(flashes.len(), 1);
+    assert_eq!(flashes[0].0, "scatter.txt");
+    assert_eq!(flashes[0].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn custom_logo_changes_only_logo_bin_and_the_animation_ranges() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let opts = Options { logo: Some(w.logo()), ..w.options() };
+    w.run(opts, &flasher).await.unwrap();
+    let flashes = flasher.flashes.lock().unwrap();
+    let got = &flashes[0].1;
+    assert_eq!(got["scatter.txt"], w.rom["scatter.txt"]);
+    assert_eq!(got["preloader.bin"], w.rom["preloader.bin"]);
+    assert_ne!(got["logo.bin"], w.rom["logo.bin"]);
+
+    let (ours, kit) = (&got["system.img"], &w.rom["system.img"]);
+    assert_eq!(ours.len(), kit.len());
+    let inside = |i: u64| RANGES.iter().any(|(start, len)| i >= *start && i < start + len);
+    let changed: Vec<u64> = (0..ours.len() as u64).filter(|i| ours[*i as usize] != kit[*i as usize]).collect();
+    assert!(!changed.is_empty());
+    assert!(changed.iter().all(|i| inside(*i)), "a byte outside the animation's slot changed");
+    // the slot starts with a zip now
+    assert_eq!(&ours[4096..4100], b"PK\x03\x04");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_custom_logo_does_not_spoil_the_next_default_install() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let opts = Options { logo: Some(w.logo()), ..w.options() };
+    w.run(opts, &flasher).await.unwrap();
+    w.run(w.options(), &flasher).await.unwrap();
+    assert_eq!(flasher.flashes.lock().unwrap()[1].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn second_install_reuses_the_assembled_rom() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    w.run(w.options(), &flasher).await.unwrap();
+    // if it built again it would fail: the stock firmware is gone
+    fs::remove_dir_all(downloads_dir(&w.dirs())).unwrap();
+    w.run(w.options(), &flasher).await.unwrap();
+    assert_eq!(w.requests_for("system.img.patch"), 1);
+    assert_eq!(w.requests_for("manifest.json"), 2);
+    assert_eq!(flasher.flashes.lock().unwrap()[1].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_assembled_rom_is_built_again() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    w.run(w.options(), &flasher).await.unwrap();
+    let rom = fs::read_dir(w.dirs().cache)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("rom-"))
+        .unwrap();
+    fs::write(rom.join("preloader.bin"), b"scribbled").unwrap();
+    w.run(w.options(), &flasher).await.unwrap();
+    assert_eq!(flasher.flashes.lock().unwrap()[1].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn events_come_in_step_order() {
+    use Event::*;
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    w.run(w.options(), &flasher).await.unwrap();
+    assert_eq!(
+        w.marks(),
+        [
+            Started(Step::Firmware),
+            Done(Step::Firmware),
+            Started(Step::Build),
+            Done(Step::Build),
+            Started(Step::Connect),
+            Done(Step::Connect),
+            Started(Step::Flash),
+            Done(Step::Flash),
+            Finished,
+        ]
+    );
+    let all = w.events();
+    assert!(all.contains(&Progress(Step::Flash, 50)));
+    assert!(all.contains(&Progress(Step::Firmware, 100)));
+    assert!(all.contains(&Progress(Step::Build, 100)));
+    // the flasher's waiting value is not flashing progress
+    assert!(!all.contains(&Progress(Step::Flash, 0)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_logo_step_shows_only_with_a_custom_logo() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let opts = Options { logo: Some(w.logo()), ..w.options() };
+    w.run(opts, &flasher).await.unwrap();
+    let marks = w.marks();
+    let at = |e: Event| marks.iter().position(|m| *m == e).unwrap();
+    assert!(at(Event::Done(Step::Build)) < at(Event::Started(Step::Logo)));
+    assert!(at(Event::Done(Step::Logo)) < at(Event::Started(Step::Connect)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_space_fails_before_any_download() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let opts = Options { free_space: |_| Ok(1_000_000_000), ..w.options() };
+    let r = w.run(opts, &flasher).await;
+    assert!(
+        matches!(r, Err(Error::NoSpace { need, free }) if need == NEED_FREE && free == 1_000_000_000),
+        "{r:?}"
+    );
+    assert!(w.server.requests().is_empty());
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    let events = w.events();
+    let f = failure(events.last().unwrap());
+    assert_eq!(f.title, "Not enough room on this Mac");
+    assert_eq!(f.body, "Free up 1.5 GB and try again.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn busy_programs_pause_until_quit() {
+    let w = Arc::new(World::new());
+    let flasher = Arc::new(w.recorder(good_run()));
+    let pioneer = BusyProgram { name: "FwUpdateManagerd".into(), pid: 4242 };
+    flasher.busy.lock().unwrap().push(pioneer.clone());
+
+    let task = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    let asked = Event::Busy(vec![pioneer]);
+    for _ in 0..500 {
+        if w.events().contains(&asked) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(w.events().contains(&asked));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(flasher.flashes.lock().unwrap().is_empty(), "flashed before the user answered");
+    assert_eq!(*flasher.quits.lock().unwrap(), 0);
+
+    // a second install while this one is waiting is refused, and harms nothing
+    let second = w.run(w.options(), &flasher).await;
+    assert!(matches!(second, Err(Error::AlreadyRunning)), "{second:?}");
+    assert!(!w.events().iter().any(|e| matches!(e, Event::Failed(_))));
+
+    w.session.quit_busy();
+    task.await.unwrap().unwrap();
+    assert_eq!(*flasher.quits.lock().unwrap(), 1);
+    assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flasher_failure_becomes_failed_with_its_code() {
+    let w = World::new();
+    let flasher = w.recorder(vec![
+        FlashEvent::Step("PLEASE_WAIT".into()),
+        FlashEvent::Result { ok: false, code: "DETECT_TIMEOUT".into() },
+    ]);
+    let r = w.run(w.options(), &flasher).await;
+    assert!(matches!(&r, Err(Error::Flash(code)) if code == "DETECT_TIMEOUT"), "{r:?}");
+    let events = w.events();
+    let f = failure(events.last().unwrap());
+    assert_eq!(f.title, "We couldn't see your Y2");
+    assert!(f.can_retry);
+    assert!(!events.contains(&Event::Finished));
+    // and it can be tried again
+    let again = w.recorder(good_run());
+    w.run(w.options(), &again).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cannot_quit_while_flashing() {
+    let w = World::new();
+    assert!(w.session.can_quit());
+    let flasher = w.recorder(good_run());
+    w.run(w.options(), &flasher).await.unwrap();
+    // after: PLEASE_WAIT, 0, DETECT, 12, 50, the result
+    assert_eq!(*flasher.could_quit.lock().unwrap(), [true, true, false, false, false, false]);
+    assert!(w.session.can_quit());
+
+    // a failed flash gives quitting back too
+    let failing = w.recorder(vec![
+        FlashEvent::Step("WRITE".into()),
+        FlashEvent::Result { ok: false, code: "CONNECTION_FAILED".into() },
+    ]);
+    assert!(w.run(w.options(), &failing).await.is_err());
+    assert!(w.session.can_quit());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_flashed_when_assembly_fails() {
+    let mut w = World::new();
+    // the release says system.img should come out as something else
+    w.manifest["files"][3]["sha256"] = json!(sha256_bytes(b"something else"));
+    w.publish();
+    let flasher = w.recorder(good_run());
+    let r = w.run(w.options(), &flasher).await;
+    assert!(matches!(&r, Err(Error::Checksum { name }) if name == "system.img"), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    assert!(!w.events().contains(&Event::Started(Step::Connect)));
+    let events = w.events();
+    assert_eq!(failure(events.last().unwrap()).title, "A file didn't download correctly");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kit_folder_is_used_instead_of_the_release() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let events = w.events.clone();
+    let kit = KitSource::Folder(w.dir.path().to_path_buf());
+    install(&w.session, w.options(), &flasher, kit, &move |e| events.lock().unwrap().push(e))
+        .await
+        .unwrap();
+    assert!(w.server.requests().is_empty());
+    assert_eq!(flasher.flashes.lock().unwrap()[0].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_logo_stops_before_the_flasher() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let not_an_image = w.dir.path().join("notes.png");
+    fs::write(&not_an_image, "hello").unwrap();
+    let opts = Options { logo: Some(not_an_image), ..w.options() };
+    let r = w.run(opts, &flasher).await;
+    assert!(matches!(r, Err(Error::BadLogo(_))), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    // and before any time is spent downloading or building
+    assert!(w.server.requests().is_empty());
+    assert!(!w.events().contains(&Event::Started(Step::Firmware)));
+}
+
+#[test]
+fn check_logo_accepts_an_image_and_refuses_text() {
+    let w = World::new();
+    assert!(check_logo(&w.logo()).is_ok());
+    let text = w.dir.path().join("notes.txt");
+    fs::write(&text, "hello").unwrap();
+    assert!(matches!(check_logo(&text), Err(Error::BadLogo(_))));
+}
+
+#[test]
+fn what_the_user_is_told() {
+    let flash = |code: &str| Error::Flash(code.into()).failure();
+    assert_eq!(flash("DETECT_TIMEOUT").title, "We couldn't see your Y2");
+    assert_eq!(
+        flash("DETECT_TIMEOUT").body,
+        "Check that it's turned off, that the cable is the one that came with it, and try another USB port."
+    );
+    assert_eq!(flash("CONNECTION_FAILED").title, "The Y2 dropped the connection");
+    assert_eq!(flash("ROOT_REQUIRED").title, "Your Mac wouldn't let us write to the Y2");
+    assert_eq!(flash("MTK_OUTPUT_STALLED").title, "The install stopped");
+    assert_eq!(
+        flash("MTK_OUTPUT_STALLED").body,
+        "Nothing you did wrong. Try again; if it stops again, tell us this code: MTK_OUTPUT_STALLED."
+    );
+    assert!(flash("MTK_OUTPUT_STALLED").can_retry);
+
+    let download = Error::Download { url: "https://x/y".into(), reason: "reset".into() }.failure();
+    assert_eq!(download.title, "The download stopped");
+    assert_eq!(download.body, "Check your internet connection. We'll carry on from where it stopped.");
+    assert_eq!(Error::Checksum { name: "a".into() }.failure().body, "We've thrown it away. Try again to fetch it fresh.");
+
+    let newer = Error::NewerKit(2).failure();
+    assert_eq!(newer.title, "This app is out of date");
+    assert_eq!(newer.body, "Download the newest TEKNAL STUDIO Y2 Updater to continue.");
+    assert!(!newer.can_retry);
+    let damaged = Error::NoFlasher.failure();
+    assert_eq!(damaged.title, "This copy of the app is damaged");
+    assert_eq!(damaged.body, "Download TEKNAL STUDIO Y2 Updater again and replace this copy.");
+    assert!(!damaged.can_retry);
+
+    // rounded up, so that freeing what it says is always enough
+    let space = Error::NoSpace { need: 2_500_000_000, free: 2_440_000_000 }.failure();
+    assert_eq!(space.body, "Free up 0.1 GB and try again.");
+
+    let logo = Error::BadLogo("that file isn't an image".into()).failure();
+    assert_eq!(logo.title, "We can't use that image");
+    assert_eq!(logo.body, "That file isn't an image.");
+
+    // nothing the user is shown names a file path or an internal detail
+    let io = Error::Io(std::io::Error::other("/Users/someone/secret: denied")).failure();
+    assert_eq!(io.title, "The install stopped");
+    assert!(!io.body.contains("/Users"), "{}", io.body);
+}
+
+/// By hand, with real files that never enter this repo and the real bundled
+/// flasher, no player attached: `Y2_KIT_DIR` (manifest.json and patches),
+/// `Y2_STOCK_ZIP`, and optionally `Y2_LOGO`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_real_kit_and_flasher_by_hand() {
+    use y2_updater::flasher::MacFlasher;
+    let kit = PathBuf::from(std::env::var("Y2_KIT_DIR").expect("set Y2_KIT_DIR"));
+    let stock = PathBuf::from(std::env::var("Y2_STOCK_ZIP").expect("set Y2_STOCK_ZIP"));
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = || Dirs { cache: dir.path().join("cache"), work: dir.path().join("work") };
+    let downloads = downloads_dir(&dirs());
+    fs::create_dir_all(&downloads).unwrap();
+    let sha = y2_updater::hash::sha256_file(&stock).unwrap();
+    fs::copy(&stock, downloads.join(sha)).unwrap();
+
+    let flasher =
+        MacFlasher::locate(&Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries")).unwrap();
+    let session = Session::new();
+    let started = std::time::Instant::now();
+    let report = move |e: Event| {
+        if !matches!(e, Event::Progress(_, p) if p % 25 != 0) {
+            println!("{:>6.1?}  {e:?}", started.elapsed());
+        }
+    };
+    for round in ["first run", "second run"] {
+        println!("--- {round}");
+        let opts = Options {
+            logo: std::env::var("Y2_LOGO").ok().map(PathBuf::from),
+            wait: Duration::from_secs(8),
+            ..Options::new(dirs())
+        };
+        let r = install(&session, opts, &flasher, KitSource::Folder(kit.clone()), &report).await;
+        assert!(matches!(&r, Err(Error::Flash(code)) if code == "DETECT_TIMEOUT"), "{r:?}");
+        assert!(session.can_quit());
+    }
+}

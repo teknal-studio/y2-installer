@@ -128,7 +128,7 @@ pub(crate) fn device_seen(event: &FlashEvent) -> bool {
 }
 
 /// A running program that is known to get between the flasher and the player.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct BusyProgram {
     pub name: String,
     pub pid: i32,

@@ -164,7 +164,34 @@ fn recorded_waiting_run_of_the_bundled_flasher_stays_at_please_wait() {
     )));
 }
 
-/// A stand-in flasher: a shell script in its own folder.
+/// One launcher for every stand-in flasher, kept between test runs. It runs
+/// the `script.sh` in the folder it is given as the ROM folder.
+///
+/// macOS checks a newly written program the first time it is run, which can
+/// take over a second: long enough to trip a test's wait timer. A script
+/// that `sh` only reads is not checked, so the launcher is the one program
+/// and it is written once.
+fn launcher() -> PathBuf {
+    static LAUNCHER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    LAUNCHER
+        .get_or_init(|| {
+            let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stand-in-y2-flash");
+            let text = "#!/bin/sh\nexec /bin/sh \"$2/script.sh\" \"$@\"\n";
+            if fs::read_to_string(&path).ok().as_deref() != Some(text) {
+                let fresh = path.with_extension(std::process::id().to_string());
+                fs::write(&fresh, text).unwrap();
+                fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755)).unwrap();
+                fs::rename(&fresh, &path).unwrap();
+            }
+            // pay for the system's first look now, not inside a timed test
+            let _ = std::process::Command::new(&path).args(["", "/nowhere"]).output();
+            path
+        })
+        .clone()
+}
+
+/// A stand-in flasher: a shell script in its own folder, which is also the
+/// ROM folder it is handed.
 struct Tool {
     dir: tempfile::TempDir,
 }
@@ -172,14 +199,12 @@ struct Tool {
 impl Tool {
     fn new(body: &str) -> Tool {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("y2-flash");
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(dir.path().join("script.sh"), format!("{body}\n")).unwrap();
         Tool { dir }
     }
 
     fn flasher(&self) -> MacFlasher {
-        MacFlasher::at(self.dir.path().join("y2-flash"))
+        MacFlasher::at(launcher())
     }
 
     fn file(&self, name: &str) -> PathBuf {
