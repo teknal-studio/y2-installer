@@ -216,6 +216,18 @@ describe("the logo step", () => {
     expect(onInstall).toHaveBeenCalledWith(null, null);
   });
 
+  test("install_waits_while_an_image_is_being_checked", async () => {
+    // pressing it mid-check would install the logo that was showing before
+    let finish: (url: string) => void = () => {};
+    checkLogo.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    render(LogoStep, { onInstall: vi.fn() });
+    await waitFor(() => expect(dropHandlers).toBeDefined());
+    dropHandlers!.drop("/mine.png");
+    await waitFor(() => expect(install()).toBeDisabled());
+    finish(MINE);
+    await waitFor(() => expect(install()).toBeEnabled());
+  });
+
   test("the_slower_of_two_checks_does_not_win", async () => {
     // drop A (slow to check), then B (fast): B is what the user sees and gets
     const onInstall = vi.fn();

@@ -84,7 +84,14 @@
   </section>
 
   {#snippet foot()}
-    <button class="btn" onclick={() => onInstall(mine?.path ?? null, mine?.preview ?? null)}>{logoStep.button}</button>
+    <!-- not while an image is being checked: it would install the one before -->
+    <button
+      class="btn"
+      disabled={checking}
+      onclick={() => onInstall(mine?.path ?? null, mine?.preview ?? null)}
+    >
+      {logoStep.button}
+    </button>
     <p class="warning">{logoStep.warning}</p>
   {/snippet}
 </Frame>

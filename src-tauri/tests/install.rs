@@ -474,6 +474,30 @@ async fn a_failure_after_the_player_was_found_says_it_may_not_start() {
     assert!(f.can_retry);
 }
 
+/// A second copy of the app shares the cache and the files to flash. While
+/// one installs, the other is refused before it touches anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_copy_of_the_app_cannot_install_at_the_same_time() {
+    let w = World::new();
+    let cache = w.options().dirs.cache;
+    fs::create_dir_all(&cache).unwrap();
+    // what the other copy holds while it installs
+    let theirs = fs::File::create(cache.join("install.lock")).unwrap();
+    theirs.try_lock().unwrap();
+
+    let flasher = w.recorder(good_run());
+    let r = w.run(w.options(), &flasher).await;
+    assert!(matches!(r, Err(Error::AlreadyRunning)), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    assert!(!w.options().dirs.work.join("flash").exists(), "touched the files to flash");
+
+    // once the other copy is done, this one can go
+    drop(theirs);
+    w.run(w.options(), &flasher).await.unwrap();
+    // and it lets go of the lock itself when it ends
+    w.run(w.options(), &flasher).await.unwrap();
+}
+
 /// Another flasher may still be using the files from an earlier run. They
 /// are not replaced until the user has been asked about it.
 #[tokio::test(flavor = "multi_thread")]

@@ -259,6 +259,8 @@ async fn run(
     }
     fs::create_dir_all(&dirs.cache)?;
     fs::create_dir_all(&dirs.work)?;
+    // held until this run ends, however it ends
+    let _only_us = lock_installs(&dirs.cache)?;
     let free = (opts.free_space)(&dirs.work)?;
     if free < NEED_FREE {
         return Err(Error::NoSpace { need: NEED_FREE, free });
@@ -346,6 +348,22 @@ async fn run(
     }
     on(Event::Done(Step::Flash));
     Ok(())
+}
+
+/// One install at a time on this computer. A second copy of the app shares
+/// the cache and the files to flash, and would pull them out from under the
+/// first. The lock goes when the file is dropped, or when the app dies.
+fn lock_installs(cache: &Path) -> Result<fs::File, Error> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cache.join("install.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(Error::AlreadyRunning),
+        Err(fs::TryLockError::Error(e)) => Err(Error::Io(e)),
+    }
 }
 
 /// Is `rom` the ROM this manifest describes, file for file?
