@@ -1,0 +1,233 @@
+[STEP] WAITING
+[PROGRESS] 8
+[LOG] Initializing mtkclient...
+[LOG]   Legacy USER address bias: physical_start_addr + 0x800000
+[LOG]   Partition PRELOADER: preloader_eastaeon82_wet_kk.bin
+[LOG]   Partition MBR: MBR
+[LOG]   Partition EBR1: EBR1
+[LOG]   Partition UBOOT: lk.bin
+[LOG]   Partition BOOTIMG: boot.img
+[LOG]   Partition RECOVERY: recovery.img
+[LOG]   Partition SEC_RO: secro.img
+[LOG]   Partition LOGO: logo.bin
+[LOG]   Partition EBR2: EBR2
+[LOG]   Partition ANDROID: system.img
+[LOG]   Partition CACHE: cache.img
+[LOG]   Partition USRDATA: userdata.img
+[LOG] Found 12 partition image(s)
+[LOG] Using preloader: preloader_eastaeon82_wet_kk.bin
+fuse library not installed
+[LOG] Waiting for MTK device...
+[LOG] • Normal device: power off, then connect USB
+[LOG] • Bricked device: connect USB directly (BROM recovery mode)
+[LOG] • Not detected in 10s: unplug and replug
+[FlashWorker] Calling mtkclient connect()...
+Preloader - Status: Waiting for PreLoader VCOM, please reconnect mobile/iot device to brom mode
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m
+
+Port - Hint:
+
+Power off the phone before connecting.
+For brom mode, press and hold vol up, vol dwn, or all hw buttons and connect usb.
+For preloader mode, don't press any hw button and connect usb.
+If it is already connected and on, hold power for 10 seconds to reset.
+
+
+.....................
+.....................
+Preloader
+Preloader - [LIB]: [31mStatus: Handshake failed, retrying...[0m

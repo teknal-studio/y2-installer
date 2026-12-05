@@ -5,7 +5,7 @@
 A desktop app for Mac and Windows that installs [y2-rekordbox-player](https://github.com/teknal-studio/y2-rekordbox-player) on an Innioasis Y2, with no terminal and no other tools to find.
 
 > [!WARNING]
-> **Nothing is built yet.** This repo is where the app will live. For now, install the ROM by following the [y2-rekordbox-player README](https://github.com/teknal-studio/y2-rekordbox-player#install).
+> **The app can't install anything yet.** It is being built: so far it opens an empty window. For now, install the ROM by following the [y2-rekordbox-player README](https://github.com/teknal-studio/y2-rekordbox-player#install).
 
 ## What it will do
 
@@ -25,6 +25,19 @@ Planned for later: a guide to how the Y2 works, updates, and a way to send bug r
 This repo contains no firmware. The app downloads Innioasis's stock firmware on your own computer and applies our changes there.
 
 This project is not affiliated with rekordbox, AlphaTheta, Pioneer DJ or Innioasis.
+
+## Developing
+
+You need Rust, Node 22 or newer, and pnpm.
+
+```bash
+pnpm install
+pnpm tauri dev      # run the app
+pnpm check          # type-check the front end
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+The plan the app is built from is in `docs/superpowers/plans/`.
 
 ## License
 

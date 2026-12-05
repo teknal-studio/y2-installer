@@ -1,0 +1,88 @@
+/* Colour, type and spacing for the whole app. Both typefaces ship inside it. */
+@import "@fontsource/chakra-petch/500.css";
+@import "@fontsource/chakra-petch/600.css";
+@import "@fontsource/atkinson-hyperlegible-next/400.css";
+@import "@fontsource/atkinson-hyperlegible-next/600.css";
+
+:root {
+  --ink: #0b0b12;
+  --panel: #14141d;
+  --line: #2a2a3c;
+  --paper: #f4f4f8;
+  --quiet: #a6a6b8;
+  /* the main button, and nothing else */
+  --violet: #6d24ee;
+  /* ticks and state */
+  --aqua: #12eedb;
+  /* a button that can't be pressed yet */
+  --off: #24243a;
+  --off-text: #77778c;
+
+  --head: "Chakra Petch", "Avenir Next", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  /* an app window, not a page: nothing to select or bounce */
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 3px;
+}
+
+.btn {
+  font-family: var(--head);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  border: 0;
+  border-radius: 8px;
+  padding: 13px 22px;
+  background: var(--violet);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  background: var(--off);
+  color: var(--off-text);
+}
+
+.btn:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* looks like a link, is a button */
+.link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aqua);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}

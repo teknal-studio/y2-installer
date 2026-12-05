@@ -1,0 +1,4 @@
+repo=https://github.com/y1-community/updater-ce-neo
+commit=7919886e6d8a56fc2d2065d8b8a51db28f7ace33
+python=3.12
+pyinstaller=6.22.3
