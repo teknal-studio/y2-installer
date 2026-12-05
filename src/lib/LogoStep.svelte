@@ -7,7 +7,8 @@
   import { logoStep } from "./copy";
   import Frame from "./Frame.svelte";
 
-  let { onInstall }: { onInstall: (logo: string | null) => void } = $props();
+  /** Called with the user's logo file and its preview, or two nulls for ours. */
+  let { onInstall }: { onInstall: (logo: string | null, preview: string | null) => void } = $props();
 
   /** The user's logo: where it is, and how the Y2 will show it. */
   let mine: { path: string; preview: string } | null = $state(null);
@@ -83,7 +84,7 @@
   </section>
 
   {#snippet foot()}
-    <button class="btn" onclick={() => onInstall(mine?.path ?? null)}>{logoStep.button}</button>
+    <button class="btn" onclick={() => onInstall(mine?.path ?? null, mine?.preview ?? null)}>{logoStep.button}</button>
     <p class="warning">{logoStep.warning}</p>
   {/snippet}
 </Frame>

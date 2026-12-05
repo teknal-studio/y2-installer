@@ -41,10 +41,46 @@ fn kit() -> KitSource {
 /// a flasher that only pretends, so the screens can be tried with no player.
 #[cfg(debug_assertions)]
 mod dev {
-    use crate::flasher::{FakeFlasher, FlashEvent};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use crate::error::Error;
+    use crate::flasher::{BusyProgram, FakeFlasher, FlashEvent, Flasher};
+
+    /// A pretend flasher slow enough to watch: it waits before each thing it
+    /// reports, the way a person takes a moment to plug the player in.
+    pub struct Unhurried(FakeFlasher);
+
+    impl Flasher for Unhurried {
+        fn busy_programs(&self) -> Vec<BusyProgram> {
+            self.0.busy_programs()
+        }
+
+        fn quit(&self, programs: &[BusyProgram]) -> Result<(), Error> {
+            self.0.quit(programs)
+        }
+
+        fn flash(
+            &self,
+            rom: &Path,
+            scatter: &str,
+            wait: Duration,
+            on: &mut dyn FnMut(FlashEvent),
+        ) -> Result<(), Error> {
+            self.0.flash(rom, scatter, wait, &mut |event| {
+                let pause = if matches!(event, FlashEvent::Progress(_)) { 400 } else { 2500 };
+                std::thread::sleep(Duration::from_millis(pause));
+                on(event);
+            })
+        }
+    }
 
     /// `ok`, or a failure code such as `DETECT_TIMEOUT`.
-    pub fn fake_flasher(how: &str) -> FakeFlasher {
+    pub fn fake_flasher(how: &str) -> Unhurried {
+        Unhurried(script(how))
+    }
+
+    fn script(how: &str) -> FakeFlasher {
         let mut script = vec![FlashEvent::Step("PLEASE_WAIT".into()), FlashEvent::Progress(0)];
         if how == "ok" {
             script.push(FlashEvent::Step("DETECT".into()));

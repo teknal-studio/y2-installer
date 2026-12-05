@@ -51,3 +51,38 @@ export const logoStep = {
   button: "Install on my Y2",
   yourLogoAlt: "Your logo",
 } as const;
+
+export const installing = {
+  lines: {
+    firmware: "Getting the firmware",
+    build: "Building your ROM",
+    logo: "Adding your logo",
+    connect: "Take the card out, turn the Y2 off, then plug it in",
+    flash: "Installing on your Y2",
+  },
+  whileFlashing: "Leave the Y2 plugged in.",
+  busy: (names: string[]) =>
+    `These can stop your Mac from seeing the Y2: ${names.join(", ")}. Quit them?`,
+  quitBusy: "Quit them and continue",
+  retry: "Try again",
+  /** If the app itself, not the install, says no. */
+  broken: {
+    title: "The install stopped",
+    body: "Nothing you did wrong. Try again; if it stops again, tell us this code: APP.",
+    can_retry: true,
+  },
+} as const;
+
+export const quitGuard = {
+  warning: "Your Y2 is being written. Quitting now can leave it unable to start.",
+  stay: "Keep going",
+  leave: "Quit anyway",
+} as const;
+
+export const done = {
+  title: "Installed",
+  steps: [
+    "Unplug the Y2, press the pinhole once with your paperclip, then turn it on. The first start takes a few minutes.",
+    "Now put your card in.",
+  ],
+} as const;

@@ -70,7 +70,7 @@ pub fn load_logo(path: &Path) -> Result<RgbaImage, Error> {
         Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP) => {}
         _ => return Err(bad_logo("it isn't a PNG, JPEG or WebP image")),
     }
-    let mut img = reader.decode().map_err(|e| bad_logo(format!("it can't be read: {e}")))?;
+    let mut img = reader.decode().map_err(|_| bad_logo("it is damaged or can't be read"))?;
     if img.width().max(img.height()) > LONG_SIDE_MAX {
         img = img.resize(LONG_SIDE_MAX, LONG_SIDE_MAX, FilterType::Triangle);
     }

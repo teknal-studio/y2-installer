@@ -1,24 +1,26 @@
 <script lang="ts">
   import "$lib/tokens.css";
   import Checklist from "$lib/Checklist.svelte";
-  import Frame from "$lib/Frame.svelte";
+  import Installing from "$lib/Installing.svelte";
   import LogoStep from "$lib/LogoStep.svelte";
 
   let screen: "checklist" | "logo" | "installing" = $state("checklist");
-  /** The user's logo file, or null for ours. */
+  /** The user's logo: its file and how the Y2 shows it. Nulls for ours. */
   let logo: string | null = $state(null);
+  let preview: string | null = $state(null);
 </script>
 
 {#if screen === "checklist"}
   <Checklist onDone={() => (screen = "logo")} />
 {:else if screen === "logo"}
   <LogoStep
-    onInstall={(chosen) => {
-      logo = chosen;
+    onInstall={(file, shown) => {
+      logo = file;
+      preview = shown;
       screen = "installing";
     }}
   />
 {:else}
-  <!-- the installing and done screens come next; nothing is started yet -->
-  <Frame />
+  <!-- starts the install, and shows the done screen when it ends -->
+  <Installing {logo} {preview} />
 {/if}

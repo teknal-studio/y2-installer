@@ -177,7 +177,7 @@ describe("the logo step", () => {
 
     // and the install uses the one that was kept
     await user.click(install());
-    expect(onInstall).toHaveBeenCalledWith("/somewhere/mine.png");
+    expect(onInstall).toHaveBeenCalledWith("/somewhere/mine.png", MINE);
   });
 
   test("a_good_logo_clears_the_earlier_message", async () => {
@@ -205,7 +205,7 @@ describe("the logo step", () => {
     await user.click(screen.getByRole("button", { name: "Use the TEKNAL STUDIO logo" }));
     expect(onTheY2().alt).toBe("TEKNAL STUDIO");
     await user.click(install());
-    expect(onInstall).toHaveBeenCalledWith(null);
+    expect(onInstall).toHaveBeenCalledWith(null, null);
   });
 
   test("install_with_our_logo_passes_no_file", async () => {
@@ -213,7 +213,7 @@ describe("the logo step", () => {
     const onInstall = vi.fn();
     render(LogoStep, { onInstall });
     await user.click(install());
-    expect(onInstall).toHaveBeenCalledWith(null);
+    expect(onInstall).toHaveBeenCalledWith(null, null);
   });
 
   test("the_slower_of_two_checks_does_not_win", async () => {
@@ -232,6 +232,6 @@ describe("the logo step", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(onTheY2().src).toBe(OTHER);
     await userEvent.setup().click(install());
-    expect(onInstall).toHaveBeenCalledWith("/b.png");
+    expect(onInstall).toHaveBeenCalledWith("/b.png", OTHER);
   });
 });

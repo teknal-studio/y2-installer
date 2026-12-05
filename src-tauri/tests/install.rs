@@ -616,6 +616,67 @@ fn what_the_user_is_told() {
     assert!(!io.body.contains("/Users"), "{}", io.body);
 }
 
+#[test]
+fn every_error_has_copy() {
+    let w = World::new();
+    // a real refusal from the image reader: a PNG's first bytes, then nothing
+    let broken = w.dir.path().join("broken.png");
+    fs::write(&broken, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+    let unreadable = logo_preview(&broken).unwrap_err();
+    assert!(matches!(unreadable, Error::BadLogo(_)));
+    // the image reader's own words stay out of it
+    assert_eq!(unreadable.failure().body, "It is damaged or can't be read.");
+
+    let nasty = "/Users/someone/work/rom.img: Os { code: 13, kind: PermissionDenied }";
+    let mut all = vec![
+        Error::NewerKit(9),
+        Error::BadManifest(nasty.into()),
+        Error::Download { url: "https://example.com/a/b.patch".into(), reason: nasty.into() },
+        Error::Checksum { name: "system.img.patch".into() },
+        Error::NoSpace { need: 2_500_000_000, free: 0 },
+        Error::BadLogo("it is too small".into()),
+        unreadable,
+        Error::NoFlasher,
+        Error::AlreadyRunning,
+        Error::Io(std::io::Error::other(nasty)),
+    ];
+    for code in ["DETECT_TIMEOUT", "CONNECTION_FAILED", "ROOT_REQUIRED", "NO_IMAGE_FILES", "FLASH_FAILED"] {
+        all.push(Error::Flash(code.into()));
+    }
+    for e in &all {
+        let said = e.failure();
+        assert!(!said.title.is_empty() && !said.body.is_empty(), "{e:?}");
+        for tell in ["/", "\\", "Error", "error", "{", "::", "Os ", ".img", ".patch", "http"] {
+            assert!(!said.title.contains(tell) && !said.body.contains(tell), "{e:?} says {said:?}");
+        }
+        assert!(said.body.ends_with('.'), "{said:?}");
+    }
+}
+
+/// The screens read these exact shapes (`InstallEvent` in `src/lib/api.ts`).
+#[test]
+fn events_reach_the_screens_in_the_shape_they_expect() {
+    let wire = |e: Event| serde_json::to_value(e).unwrap();
+    assert_eq!(wire(Event::Started(Step::Firmware)), json!({"type": "started", "data": "firmware"}));
+    assert_eq!(wire(Event::Started(Step::Build)), json!({"type": "started", "data": "build"}));
+    assert_eq!(wire(Event::Started(Step::Logo)), json!({"type": "started", "data": "logo"}));
+    assert_eq!(wire(Event::Done(Step::Connect)), json!({"type": "done", "data": "connect"}));
+    assert_eq!(wire(Event::Progress(Step::Flash, 40)), json!({"type": "progress", "data": ["flash", 40]}));
+    assert_eq!(
+        wire(Event::Busy(vec![BusyProgram { name: "rekordbox".into(), pid: 7 }])),
+        json!({"type": "busy", "data": [{"name": "rekordbox", "pid": 7}]})
+    );
+    assert_eq!(wire(Event::Finished), json!({"type": "finished"}));
+    assert_eq!(
+        wire(Event::Failed(Error::NoFlasher.failure())),
+        json!({"type": "failed", "data": {
+            "title": "This copy of the app is damaged",
+            "body": "Download TEKNAL STUDIO Y2 Updater again and replace this copy.",
+            "can_retry": false,
+        }})
+    );
+}
+
 /// By hand, with real files that never enter this repo and the real bundled
 /// flasher, no player attached: `Y2_KIT_DIR` (manifest.json and patches),
 /// `Y2_STOCK_ZIP`, and optionally `Y2_LOGO`.
