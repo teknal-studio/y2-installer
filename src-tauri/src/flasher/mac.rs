@@ -11,7 +11,9 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{device_seen, is_busy_name, outcome, parse_line, BusyProgram, FlashEvent, Flasher, PLATFORM};
+use super::{
+    device_seen, is_busy_name, outcome, parse_line, BusyProgram, FlashEvent, Flasher, Stopper, PLATFORM,
+};
 use crate::error::Error;
 
 /// How long a flasher gets to stop by itself before it is killed.
@@ -19,6 +21,7 @@ const GRACE: Duration = Duration::from_secs(3);
 
 pub struct MacFlasher {
     program: PathBuf,
+    stopper: Stopper,
 }
 
 impl MacFlasher {
@@ -28,14 +31,14 @@ impl MacFlasher {
     pub fn locate(resources: &Path) -> Result<Self, Error> {
         let program = resources.join("y2-flash").join("y2-flash");
         match std::fs::metadata(&program) {
-            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => Ok(Self { program }),
+            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => Ok(Self { program, stopper: Stopper::default() }),
             _ => Err(Error::NoFlasher),
         }
     }
 
     /// A flasher at a path of the caller's choosing.
     pub fn at(program: PathBuf) -> Self {
-        Self { program }
+        Self { program, stopper: Stopper::default() }
     }
 }
 
@@ -43,6 +46,8 @@ impl MacFlasher {
 struct Group {
     child: Child,
     reaped: bool,
+    /// Told the group's id while the child can still be signalled.
+    stopper: Stopper,
 }
 
 impl Group {
@@ -90,6 +95,8 @@ impl Group {
             return;
         }
         self.signal(libc::SIGKILL);
+        // before the child is collected and its id can be used again
+        self.stopper.clear();
         let _ = self.child.wait();
         self.reaped = true;
     }
@@ -149,6 +156,10 @@ impl Flasher for MacFlasher {
         Ok(())
     }
 
+    fn stopper(&self) -> Stopper {
+        self.stopper.clone()
+    }
+
     fn flash(
         &self,
         rom: &Path,
@@ -170,7 +181,8 @@ impl Flasher for MacFlasher {
                 std::io::ErrorKind::NotFound => Error::NoFlasher,
                 _ => Error::Io(e),
             })?;
-        let mut group = Group { child, reaped: false };
+        let mut group = Group { child, reaped: false, stopper: self.stopper.clone() };
+        self.stopper.set(group.id());
 
         let (tx, lines) = mpsc::channel();
         forward(group.child.stdout.take().expect("piped"), tx.clone());

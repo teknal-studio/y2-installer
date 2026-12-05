@@ -112,6 +112,18 @@ fn colour_codes_are_stripped() {
     assert_eq!(parse_line("\x1b[31m...........\x1b[0m"), None);
 }
 
+/// While it writes, the bundled engine reports progress to one decimal
+/// place. Dropping those lines left the bar still for the whole write.
+#[test]
+fn progress_with_a_decimal_counts() {
+    assert_eq!(parse_line("[PROGRESS] 45.3"), Some(FlashEvent::Progress(45)));
+    assert_eq!(parse_line("[PROGRESS] 100.0"), Some(FlashEvent::Progress(100)));
+    assert_eq!(parse_line("[PROGRESS] 8.9"), Some(FlashEvent::Progress(8)));
+    for line in ["[PROGRESS] 100.5", "[PROGRESS] -0.5", "[PROGRESS] nan", "[PROGRESS] inf"] {
+        assert_eq!(parse_line(line), None, "{line}");
+    }
+}
+
 /// The bundled engine ends a good flash with `[RESULT] 1` and no code; every
 /// failure it reports carries one. Seen on Ben's Y2, 2026-12-05.
 #[test]
@@ -350,6 +362,32 @@ fn a_tool_that_ignores_the_polite_signal_is_killed() {
     for pid in pids(&tool.file("pids")) {
         assert!(gone(pid), "process {pid} is still running");
     }
+}
+
+/// Quitting the app while it waits for a player must not leave a flasher
+/// behind: it would wait for hours and write the next Y2 plugged in, unseen.
+#[test]
+fn a_waiting_flasher_can_be_stopped_from_outside() {
+    let tool = Tool::new("echo '[STEP] PLEASE_WAIT'\necho $$ > \"$(dirname \"$0\")/pids\"\nsleep 60");
+    let flasher = tool.flasher();
+    let stopper = flasher.stopper();
+    let dir = tool.dir.path().to_path_buf();
+    let run = std::thread::spawn(move || {
+        flasher.flash(&dir, "scatter.txt", Duration::from_secs(30), &mut |_| {})
+    });
+    let started = Instant::now();
+    while !tool.file("pids").exists() {
+        assert!(started.elapsed() < Duration::from_secs(5), "the tool never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    stopper.stop();
+    assert!(run.join().unwrap().is_err());
+    assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
+    for pid in pids(&tool.file("pids")) {
+        assert!(gone(pid), "process {pid} is still running");
+    }
+    // nothing is running now: stopping again must touch nothing
+    stopper.stop();
 }
 
 #[test]

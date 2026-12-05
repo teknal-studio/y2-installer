@@ -76,6 +76,8 @@ struct Recorder {
     flashes: Mutex<Vec<Flashed>>,
     /// could the app be quit, after each scripted line
     could_quit: Mutex<Vec<bool>>,
+    /// would quitting have stopped the flasher, after each scripted line
+    would_stop: Mutex<Vec<bool>>,
 }
 
 impl Flasher for Recorder {
@@ -109,6 +111,7 @@ impl Flasher for Recorder {
             }
             on(event.clone());
             self.could_quit.lock().unwrap().push(self.session.can_quit());
+            self.would_stop.lock().unwrap().push(self.session.stop_waiting_flasher());
         }
         match result {
             Some((true, _)) => Ok(()),
@@ -238,6 +241,7 @@ impl World {
             session: self.session.clone(),
             script,
             busy: Mutex::default(),
+            would_stop: Mutex::default(),
             quits: Mutex::default(),
             flashes: Mutex::default(),
             could_quit: Mutex::default(),
@@ -446,6 +450,64 @@ async fn busy_programs_pause_until_quit() {
     assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
 }
 
+/// Once the player has been found, a failure may have left it half written.
+/// The user is told so, and how to get it connected again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_after_the_player_was_found_says_it_may_not_start() {
+    let w = World::new();
+    let flasher = w.recorder(vec![
+        FlashEvent::Step("PLEASE_WAIT".into()),
+        FlashEvent::Step("DETECT".into()),
+        FlashEvent::Progress(40),
+        FlashEvent::Result { ok: false, code: "WRITE_FAILED".into() },
+    ]);
+    let r = w.run(w.options(), &flasher).await;
+    assert!(matches!(&r, Err(Error::Midway(code)) if code == "WRITE_FAILED"), "{r:?}");
+    let events = w.events();
+    let f = failure(events.last().unwrap());
+    assert_eq!(f.title, "The install stopped partway");
+    assert_eq!(
+        f.body,
+        "Your Y2 may not start until the install finishes. Unplug it, press the pinhole once, \
+         plug it back in and try again. If it stops again, tell us this code: WRITE_FAILED."
+    );
+    assert!(f.can_retry);
+}
+
+/// Another flasher may still be using the files from an earlier run. They
+/// are not replaced until the user has been asked about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_files_to_flash_are_left_alone_until_busy_programs_are_dealt_with() {
+    let w = Arc::new(World::new());
+    let flasher = Arc::new(w.recorder(good_run()));
+    let other = BusyProgram { name: "y2-flash".into(), pid: 4243 };
+    flasher.busy.lock().unwrap().push(other.clone());
+    let in_use = w.options().dirs.work.join("flash").join("system.img");
+    fs::create_dir_all(in_use.parent().unwrap()).unwrap();
+    fs::write(&in_use, b"being written by the other flasher").unwrap();
+
+    let task = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    let asked = Event::Busy(vec![other]);
+    for _ in 0..500 {
+        if w.events().contains(&asked) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(w.events().contains(&asked));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        fs::read(&in_use).unwrap() == b"being written by the other flasher",
+        "the files were replaced before the user answered"
+    );
+
+    w.session.quit_busy();
+    task.await.unwrap().unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn flasher_failure_becomes_failed_with_its_code() {
     let w = World::new();
@@ -473,7 +535,11 @@ async fn cannot_quit_while_flashing() {
     w.run(w.options(), &flasher).await.unwrap();
     // after: PLEASE_WAIT, 0, DETECT, 12, 50, the result
     assert_eq!(*flasher.could_quit.lock().unwrap(), [true, true, false, false, false, false]);
+    // quitting stops a flasher that only waits, and never one that writes
+    assert_eq!(*flasher.would_stop.lock().unwrap(), [true, true, false, false, false, false]);
     assert!(w.session.can_quit());
+    // with no install running there is nothing to stop
+    assert!(!w.session.stop_waiting_flasher());
 
     // a failed flash gives quitting back too
     let failing = w.recorder(vec![
@@ -642,6 +708,7 @@ fn every_error_has_copy() {
     ];
     for code in ["DETECT_TIMEOUT", "CONNECTION_FAILED", "ROOT_REQUIRED", "NO_IMAGE_FILES", "FLASH_FAILED"] {
         all.push(Error::Flash(code.into()));
+        all.push(Error::Midway(code.into()));
     }
     for e in &all {
         let said = e.failure();

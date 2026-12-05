@@ -20,6 +20,9 @@ pub enum Error {
     /// The flasher's own result code, like `DETECT_TIMEOUT`.
     #[error("the flasher stopped: {0}")]
     Flash(String),
+    /// The same, after the player was found: it may be half written.
+    #[error("the flasher stopped after it found the player: {0}")]
+    Midway(String),
     #[error("an install is already running")]
     AlreadyRunning,
     #[error(transparent)]
@@ -72,6 +75,16 @@ impl Error {
                 // the flasher's code may be a sentence; keep what we show short
                 code => stopped(&code.chars().take(60).collect::<String>()),
             },
+            Error::Midway(code) => say(
+                "The install stopped partway",
+                &format!(
+                    "Your Y2 may not start until the install finishes. Unplug it, press the \
+                     pinhole once, plug it back in and try again. If it stops again, tell us \
+                     this code: {}.",
+                    code.chars().take(60).collect::<String>()
+                ),
+                true,
+            ),
             Error::Download { .. } => say(
                 "The download stopped",
                 "Check your internet connection. We'll carry on from where it stopped.",

@@ -130,6 +130,8 @@ pub struct Session {
     running: AtomicBool,
     flashing: AtomicBool,
     go: Notify,
+    /// How to stop the flasher, while one runs.
+    flasher: std::sync::Mutex<Option<crate::flasher::Stopper>>,
 }
 
 impl Session {
@@ -143,6 +145,20 @@ impl Session {
         !self.flashing.load(Ordering::SeqCst)
     }
 
+    /// The app is quitting. A flasher that is still waiting for a player is
+    /// stopped, so that none is left behind to write the next one plugged
+    /// in. One that is writing is left alone. True if one was stopped.
+    pub fn stop_waiting_flasher(&self) -> bool {
+        let flasher = self.flasher.lock().unwrap_or_else(|e| e.into_inner());
+        match (&*flasher, self.can_quit()) {
+            (Some(stopper), true) => {
+                stopper.stop();
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The user said to quit the programs named in `Event::Busy` and go on.
     pub fn quit_busy(&self) {
         self.go.notify_one();
@@ -154,6 +170,7 @@ struct Running<'a>(&'a Session);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
+        *self.0.flasher.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.0.flashing.store(false, Ordering::SeqCst);
         self.0.running.store(false, Ordering::SeqCst);
     }
@@ -281,6 +298,10 @@ async fn run(
     meter.at(1, 1);
     on(Event::Done(Step::Build));
 
+    // Before the files to flash are touched: a flasher from an earlier run
+    // may still be reading them.
+    clear_the_way(session, flasher, on).await?;
+
     // The copy that gets flashed. The built ROM itself is never changed, so
     // it stays good for the next run.
     let flash_dir = dirs.work.join("flash");
@@ -298,9 +319,8 @@ async fn run(
         on(Event::Done(Step::Logo));
     }
 
-    clear_the_way(session, flasher, on).await?;
-
     on(Event::Started(Step::Connect));
+    *session.flasher.lock().unwrap_or_else(|e| e.into_inner()) = Some(flasher.stopper());
     let mut found = false;
     let flashed = block_in_place(|| {
         flasher.flash(&flash_dir, &m.scatter, opts.wait, &mut |event| {
@@ -315,7 +335,11 @@ async fn run(
             }
         })
     });
-    flashed?;
+    match flashed {
+        // found, then stopped: the player may be half written
+        Err(Error::Flash(code)) if found => return Err(Error::Midway(code)),
+        other => other?,
+    }
     if !found {
         on(Event::Done(Step::Connect));
         on(Event::Started(Step::Flash));

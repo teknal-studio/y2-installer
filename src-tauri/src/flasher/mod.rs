@@ -17,8 +17,37 @@ pub use mac::MacFlasher;
 /// The chip in the Y2, as the flasher wants it named.
 pub const PLATFORM: &str = "MT6582";
 
-/// The only line that means the ROM is on the player.
+/// A good flash ends with a 1 and no code; an older tool wrote this one.
 const SUCCESS: &str = "FLASH_OK";
+
+/// A way to stop a flasher from outside the call that runs it: for the app
+/// quitting while the flasher still waits for a player. It holds the
+/// flasher's process group while one runs, and nothing otherwise.
+#[derive(Clone, Default)]
+pub struct Stopper(std::sync::Arc<std::sync::Mutex<Option<i32>>>);
+
+impl Stopper {
+    /// Stop the flasher and everything it started, now. Does nothing when
+    /// none is running. Never call this while the player is being written.
+    pub fn stop(&self) {
+        let running = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(unix)]
+        if let Some(group) = *running {
+            // held under the lock: the flasher is not collected, and its id
+            // not reused, until `clear` has had the lock
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        drop(running);
+    }
+
+    pub(crate) fn set(&self, group: i32) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(group);
+    }
+
+    pub(crate) fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
 
 /// One line of the flasher's output that the app acts on.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +104,9 @@ pub fn parse_line(line: &str) -> Option<FlashEvent> {
     let text = |rest: &str| (!rest.is_empty()).then(|| rest.to_string());
 
     if let Some(rest) = after(line, "[PROGRESS]") {
-        return rest.parse::<u8>().ok().filter(|p| *p <= 100).map(FlashEvent::Progress);
+        // whole numbers while it waits, one decimal place while it writes
+        let amount = rest.parse::<f64>().ok()?;
+        return (0.0..=100.0).contains(&amount).then_some(FlashEvent::Progress(amount as u8));
     }
     if let Some(rest) = after(line, "[STEP]") {
         return text(rest).map(FlashEvent::Step);
@@ -158,6 +189,12 @@ pub trait Flasher: Send + Sync {
     /// Ask those programs to quit. Only programs that `busy_programs` would
     /// list right now are touched, whatever is passed in.
     fn quit(&self, programs: &[BusyProgram]) -> Result<(), Error>;
+
+    /// A handle that stops this flasher's run from outside. One that can't
+    /// be stopped hands out a handle that does nothing.
+    fn stopper(&self) -> Stopper {
+        Stopper::default()
+    }
 
     /// Write the ROM in `rom` to the player, reporting as it goes.
     ///
