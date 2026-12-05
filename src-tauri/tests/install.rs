@@ -73,6 +73,8 @@ struct Recorder {
     script: Vec<FlashEvent>,
     busy: Mutex<Vec<BusyProgram>>,
     quits: Mutex<usize>,
+    /// programs that ignore being asked to quit
+    stubborn: Mutex<bool>,
     flashes: Mutex<Vec<Flashed>>,
     /// could the app be quit, after each scripted line
     could_quit: Mutex<Vec<bool>>,
@@ -87,7 +89,9 @@ impl Flasher for Recorder {
 
     fn quit(&self, _programs: &[BusyProgram]) -> Result<(), Error> {
         *self.quits.lock().unwrap() += 1;
-        self.busy.lock().unwrap().clear();
+        if !*self.stubborn.lock().unwrap() {
+            self.busy.lock().unwrap().clear();
+        }
         Ok(())
     }
 
@@ -241,6 +245,7 @@ impl World {
             session: self.session.clone(),
             script,
             busy: Mutex::default(),
+            stubborn: Mutex::default(),
             would_stop: Mutex::default(),
             quits: Mutex::default(),
             flashes: Mutex::default(),
@@ -471,6 +476,45 @@ async fn a_failure_after_the_player_was_found_says_it_may_not_start() {
         "Your Y2 may not start until the install finishes. Unplug it, press the pinhole once, \
          plug it back in and try again. If it stops again, tell us this code: WRITE_FAILED."
     );
+    assert!(f.can_retry);
+}
+
+/// An older flasher that will not quit may still be writing a player from
+/// the files to flash. The install stops there instead of replacing them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_flasher_that_will_not_quit_stops_the_install() {
+    let w = Arc::new(World::new());
+    let flasher = Arc::new(w.recorder(good_run()));
+    let other = BusyProgram { name: "y2-flash".into(), pid: 4244 };
+    flasher.busy.lock().unwrap().push(other.clone());
+    *flasher.stubborn.lock().unwrap() = true;
+    let in_use = w.options().dirs.work.join("flash").join("system.img");
+    fs::create_dir_all(in_use.parent().unwrap()).unwrap();
+    fs::write(&in_use, b"being written by the other flasher").unwrap();
+
+    let task = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    // say yes each time it asks
+    let asked = Event::Busy(vec![other]);
+    let mut answered = 0;
+    while !task.is_finished() {
+        let asks = w.events().iter().filter(|e| **e == asked).count();
+        if asks > answered {
+            answered = asks;
+            w.session.quit_busy();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = task.await.unwrap();
+    assert!(matches!(r, Err(Error::OtherFlasher)), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    assert!(fs::read(&in_use).unwrap() == b"being written by the other flasher");
+    let events = w.events();
+    let f = failure(events.last().unwrap());
+    assert_eq!(f.title, "Another install is still running");
+    assert_eq!(f.body, "It may still be writing a Y2. Wait a few minutes, then try again.");
     assert!(f.can_retry);
 }
 
@@ -728,6 +772,7 @@ fn every_error_has_copy() {
         unreadable,
         Error::NoFlasher,
         Error::AlreadyRunning,
+        Error::OtherFlasher,
         Error::Io(std::io::Error::other(nasty)),
     ];
     for code in ["DETECT_TIMEOUT", "CONNECTION_FAILED", "ROOT_REQUIRED", "NO_IMAGE_FILES", "FLASH_FAILED"] {

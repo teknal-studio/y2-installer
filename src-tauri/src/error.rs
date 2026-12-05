@@ -25,6 +25,9 @@ pub enum Error {
     Midway(String),
     #[error("an install is already running")]
     AlreadyRunning,
+    /// A flasher from an earlier run is still going and would not quit.
+    #[error("another flasher is still running")]
+    OtherFlasher,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -83,6 +86,11 @@ impl Error {
                      this code: {}.",
                     code.chars().take(60).collect::<String>()
                 ),
+                true,
+            ),
+            Error::OtherFlasher => say(
+                "Another install is still running",
+                "It may still be writing a Y2. Wait a few minutes, then try again.",
                 true,
             ),
             Error::Download { .. } => say(

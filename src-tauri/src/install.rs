@@ -420,6 +420,7 @@ async fn download(
 /// If programs that get in the flasher's way are running, tell the user and
 /// wait for their go-ahead to quit them. Asked twice at most: after that the
 /// install goes on, and a flash that can't see the player says so itself.
+/// Unless what is left is an older flasher of ours: then the install stops.
 async fn clear_the_way(
     session: &Session,
     flasher: &dyn Flasher,
@@ -437,6 +438,12 @@ async fn clear_the_way(
         while Instant::now() < until && !block_in_place(|| flasher.busy_programs()).is_empty() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    }
+    // Other programs only hide the player. An older flasher of ours may be
+    // writing one, from the very files this run is about to replace.
+    let flashers = block_in_place(|| flasher.busy_programs());
+    if flashers.iter().any(|p| p.name == "y2-flash") {
+        return Err(Error::OtherFlasher);
     }
     Ok(())
 }
