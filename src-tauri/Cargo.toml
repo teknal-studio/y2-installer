@@ -1,0 +1,52 @@
+[package]
+name = "y2-updater"
+version = "0.1.0"
+description = "TEKNAL STUDIO Y2 Updater"
+authors = ["TEKNAL STUDIO"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+
+[lib]
+# A lib name of its own, so it doesn't clash with the binary on Windows
+# (https://github.com/rust-lang/cargo/issues/8519).
+name = "y2_updater"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
+futures-util = "0.3"
+zstd = { version = "0.13", features = ["experimental"] }
+memmap2 = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+flate2 = "1"
+libc = "0.2.191"
+base64 = "0.23.1"
+tauri-plugin-dialog = "2.9.0"
+
+[dev-dependencies]
+tempfile = "3"
+
+# The splash code draws 40 frames a pixel at a time: unoptimised, its tests
+# take minutes.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
