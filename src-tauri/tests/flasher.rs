@@ -112,6 +112,19 @@ fn colour_codes_are_stripped() {
     assert_eq!(parse_line("\x1b[31m...........\x1b[0m"), None);
 }
 
+/// The bundled engine ends a good flash with `[RESULT] 1` and no code; every
+/// failure it reports carries one. Seen on Ben's Y2, 2026-12-05.
+#[test]
+fn a_one_with_no_code_is_success() {
+    for line in ["[RESULT] 1", "[RESULT] 1 ", "[RESULT] 1 \r\n"] {
+        assert_eq!(
+            parse_line(line),
+            Some(FlashEvent::Result { ok: true, code: String::new() }),
+            "{line:?}"
+        );
+    }
+}
+
 #[test]
 fn only_flash_ok_is_success() {
     assert_eq!(
@@ -121,7 +134,7 @@ fn only_flash_ok_is_success() {
     for (line, code) in [
         ("[RESULT] 0 FLASH_OK", "FLASH_OK"),
         ("[RESULT] 1 SOMETHING_ELSE", "SOMETHING_ELSE"),
-        ("[RESULT] 1", ""),
+        ("[RESULT] 0", ""),
         ("[RESULT] 0 DETECT_TIMEOUT", "DETECT_TIMEOUT"),
         ("[RESULT] 0 [Errno 5] Input/output error", "[Errno 5] Input/output error"),
     ] {

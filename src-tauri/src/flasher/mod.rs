@@ -107,7 +107,8 @@ pub fn parse_line(line: &str) -> Option<FlashEvent> {
         let (digit, code) = rest.split_once(' ').unwrap_or((rest, ""));
         let code = code.trim();
         return Some(FlashEvent::Result {
-            ok: digit == "1" && code == SUCCESS,
+            // the bundled engine gives a good flash no code at all
+            ok: digit == "1" && (code.is_empty() || code == SUCCESS),
             code: code.to_string(),
         });
     }
