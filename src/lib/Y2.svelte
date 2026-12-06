@@ -107,6 +107,10 @@
       <span class="b">▸II / ■</span>
       {#if show === "wheel"}
         <span class="orbit"><span class="thumb" data-testid="y2-thumb"></span></span>
+      {:else if show === "hold"}
+        <!-- a thumb kept on the menu button for as long as the ring counts -->
+        <span class="press" data-testid="y2-press"></span>
+        <span class="hint">{howTo.onButton}</span>
       {/if}
     </div>
     {#if show === "card"}
@@ -715,6 +719,85 @@
     animation: hold-on 6s infinite step-end;
   }
 
+  /* the thumb: down on the menu button while the ring counts, a pulse a
+     second going out from it, and a tag that says to keep it there */
+  .wheel .press {
+    left: 50%;
+    top: 7px;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    border-radius: 50%;
+    background: var(--aqua);
+    opacity: 0.85;
+    animation: hold-press 6s infinite;
+  }
+
+  /* the still picture: one pulse, part of the way out */
+  .press::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid var(--aqua);
+    transform: scale(1.5);
+    opacity: 0.5;
+    animation: hold-pulse 1s infinite ease-out;
+  }
+
+  .wheel .hint {
+    left: calc(50% + 22px);
+    top: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #101014;
+    color: var(--aqua);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    animation: hold-hint 6s infinite step-end;
+  }
+
+  @keyframes hold-press {
+    0%,
+    5% {
+      opacity: 0;
+      transform: scale(1.5);
+    }
+    8%,
+    58% {
+      opacity: 0.85;
+      transform: scale(1);
+    }
+    63%,
+    100% {
+      opacity: 0;
+      transform: scale(1.5);
+    }
+  }
+
+  @keyframes hold-hint {
+    0% {
+      opacity: 0;
+    }
+    8% {
+      opacity: 1;
+    }
+    58% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hold-pulse {
+    from {
+      transform: scale(1);
+      opacity: 0.9;
+    }
+    to {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+
   @keyframes hold-over {
     0% {
       opacity: 0;
@@ -808,7 +891,10 @@
     .pick.moving,
     .orbit,
     .hold,
-    .hold * {
+    .hold *,
+    .press,
+    .press::after,
+    .hint {
       animation: none;
     }
   }

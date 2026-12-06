@@ -136,4 +136,6 @@ export const howTo = {
   instagram: { label: "@DJ_TEKNAL", name: "DJ_TEKNAL on Instagram" },
   /** what the Y2 itself says while Back is held, and once it is locked */
   onScreen: { ring: "HOLD TO LOCK", on: "HOLD ON" },
+  /** beside the menu button on the drawn Y2 while it is held */
+  onButton: "HOLD",
 } as const;
