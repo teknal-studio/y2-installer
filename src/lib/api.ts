@@ -58,6 +58,11 @@ export function playerReady(): Promise<void> {
   return invoke<void>("player_ready");
 }
 
+/** Open TEKNAL's tip page in the user's browser. The app knows the address. */
+export function openTipPage(): Promise<void> {
+  return invoke<void>("open_tip_page");
+}
+
 /** The user tried to quit while the Y2 is being written. */
 export function onQuitAsked(handler: () => void): Promise<() => void> {
   return listenTo<unknown>("quit-asked", () => handler());

@@ -28,6 +28,7 @@ pub fn run() {
             commands::install,
             commands::quit_busy,
             commands::player_ready,
+            commands::open_tip_page,
             commands::can_quit,
             commands::quit_anyway,
         ])

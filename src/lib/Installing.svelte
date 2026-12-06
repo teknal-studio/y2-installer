@@ -26,11 +26,14 @@
   let {
     logo,
     preview,
+    onAgain,
   }: {
     /** The user's logo file, or null for ours. */
     logo: string | null;
     /** That logo as the Y2 shows it. */
     preview: string | null;
+    /** Once it's installed: the user wants to do another Y2. */
+    onAgain: () => void;
   } = $props();
 
   type LineState = "waiting" | "running" | "done";
@@ -150,7 +153,7 @@
 </script>
 
 {#if finished}
-  <Done {preview} />
+  <Done {preview} {onAgain} />
 {:else}
   <Frame
     logo={preview ?? undefined}

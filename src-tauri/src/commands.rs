@@ -12,6 +12,9 @@ use crate::install::{self, Dirs, Event, KitSource, Options, Session};
 
 /// The event the installing screen listens to. Its payload is an `Event`.
 pub const INSTALL_EVENT: &str = "install-event";
+/// Where people can tip TEKNAL. The one web page the app opens, and only
+/// when asked to; the screens can't hand it any other address.
+pub const TIP_PAGE: &str = "https://ko-fi.com/teknal";
 /// Sent when the user tries to quit while the player is being written.
 pub const QUIT_ASKED: &str = "quit-asked";
 
@@ -139,6 +142,13 @@ pub fn quit_busy(session: State<'_, Arc<Session>>) {
 #[tauri::command]
 pub fn player_ready(session: State<'_, Arc<Session>>) {
     session.player_ready();
+}
+
+/// Open the tip page in the user's own browser.
+#[tauri::command]
+pub fn open_tip_page() {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("/usr/bin/open").arg(TIP_PAGE).spawn();
 }
 
 /// False while the player is being written.

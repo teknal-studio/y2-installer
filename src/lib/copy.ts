@@ -104,4 +104,32 @@ export const done = {
     "Unplug the Y2, press the pinhole once with your paperclip, then turn it on. The first start takes a few minutes.",
     "Now put your card in.",
   ],
+  howTo: "How to use your Y2",
+  coffee: "Buy TEKNAL a coffee",
+  again: "Flash another device",
+} as const;
+
+/** A short walkthrough of the Y2, a step at a time, from the done screen. */
+export const howTo = {
+  next: "Next",
+  count: (n: number, of: number) => `${n} of ${of}`,
+  steps: [
+    {
+      show: "logo",
+      title: "Load your card",
+      text: "Make sure your microSD card is fully rekordbox compatible. Export your library as if it were your USB stick to play a gig somewhere.",
+    },
+    {
+      show: "wheel",
+      title: "Scroll with the click wheel",
+      text: "Clockwise motion on the click wheel to go down. Counter-clockwise to go up.",
+    },
+    {
+      show: "hold",
+      title: "Lock the buttons",
+      text: "Hold the back/menu button for 3 seconds to turn on HOLD mode and stop any accidental button presses.",
+    },
+  ],
+  /** what the drawn Y2's screen says once the buttons are locked */
+  held: "HOLD",
 } as const;

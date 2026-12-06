@@ -248,8 +248,8 @@ describe("the logo step", () => {
 });
 
 describe("the drawn Y2", () => {
-  const parts = ["y2-card", "y2-power", "y2-cable", "y2-pin"];
-  const draw = (show?: "logo" | "card" | "power" | "cable" | "pin") =>
+  const parts = ["y2-card", "y2-power", "y2-cable", "y2-pin", "y2-thumb", "y2-held"];
+  const draw = (show?: "logo" | "card" | "power" | "cable" | "pin" | "wheel" | "hold") =>
     render(Y2, { logo: MINE, alt: "Your logo", show });
   const drawn = () => parts.filter((part) => screen.queryByTestId(part));
 
@@ -282,6 +282,20 @@ describe("the drawn Y2", () => {
   test("cable_has_the_y2_ask_to_be_plugged_in", () => {
     draw("cable");
     expect(screen.getByText("PLUG ME IN, BABE")).toBeInTheDocument();
+  });
+
+  test("wheel_shows_a_thumb_going_round_and_a_list_on_the_screen", () => {
+    draw("wheel");
+    expect(drawn()).toEqual(["y2-thumb"]);
+    expect(screen.getByTestId("y2-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+  });
+
+  test("hold_shows_the_menu_button_held_and_says_hold", () => {
+    draw("hold");
+    expect(drawn()).toEqual(["y2-held"]);
+    expect(screen.getByText("HOLD")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
   });
 
   test("pin_shows_the_paperclip_and_keeps_the_logo", () => {

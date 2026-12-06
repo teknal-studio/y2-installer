@@ -3,8 +3,9 @@
   // on the real one: once about its upright axis every two seconds. It can
   // also show how to handle the real one: the card coming out of its left
   // side, the button that turns it off, the cable going in underneath, and
-  // the paperclip that restarts it.
-  import { prepare } from "./copy";
+  // the paperclip that restarts it; and how to use it: a thumb going round
+  // the wheel, and the menu button held to lock the buttons.
+  import { howTo, prepare } from "./copy";
 
   let {
     logo,
@@ -15,7 +16,7 @@
     logo: string;
     alt: string;
     dropping?: boolean;
-    show?: "logo" | "card" | "power" | "cable" | "pin";
+    show?: "logo" | "card" | "power" | "cable" | "pin" | "wheel" | "hold";
   } = $props();
 </script>
 
@@ -70,6 +71,17 @@
         <span class="said" aria-hidden="true">{prepare.power.onScreen}</span>
       {:else if show === "cable"}
         <span class="asks" aria-hidden="true">{prepare.cable.onScreen}</span>
+      {:else if show === "wheel" || show === "hold"}
+        <!-- a list, the way the Y2 shows one -->
+        <span class="list" data-testid="y2-list" aria-hidden="true">
+          {#each [0, 1, 2, 3, 4] as n (n)}
+            <i style:width="{[62, 48, 70, 40, 56][n]}%"></i>
+          {/each}
+          <b class="pick" class:moving={show === "wheel"}></b>
+        </span>
+        {#if show === "hold"}
+          <span class="locked" aria-hidden="true">{howTo.held}</span>
+        {/if}
       {/if}
     </div>
     <div class="wheel" aria-hidden="true">
@@ -77,6 +89,15 @@
       <span class="l">|◂◂</span>
       <span class="r">▸▸|</span>
       <span class="b">▸II / ■</span>
+      {#if show === "wheel"}
+        <span class="orbit"><span class="thumb" data-testid="y2-thumb"></span></span>
+      {:else if show === "hold"}
+        <!-- a ring that takes three seconds to close, round the menu button -->
+        <svg class="held" data-testid="y2-held" viewBox="0 0 40 40">
+          <circle class="press" cx="20" cy="20" r="11" />
+          <circle class="ring" cx="20" cy="20" r="17" />
+        </svg>
+      {/if}
     </div>
     {#if show === "card"}
       <span class="slot" aria-hidden="true"></span>
@@ -501,8 +522,156 @@
     }
   }
 
+  /* ---- using it: a list on its screen ---- */
+
+  .list {
+    position: relative;
+    width: 88%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .list i {
+    height: 8px;
+    margin: 9px 12px;
+    border-radius: 2px;
+    background: #55556a;
+  }
+
+  /* the row that is picked */
+  .pick {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 26px;
+    border-left: 3px solid var(--aqua);
+    background: rgb(244 244 248 / 14%);
+  }
+
+  .pick.moving {
+    animation: pick 6s infinite;
+  }
+
+  /* down a row at a time, then back up */
+  @keyframes pick {
+    0%,
+    5% {
+      transform: translateY(0);
+      animation-timing-function: steps(4, jump-none);
+    }
+    45%,
+    55% {
+      transform: translateY(104px);
+      animation-timing-function: steps(4, jump-none);
+    }
+    95%,
+    100% {
+      transform: translateY(0);
+    }
+  }
+
+  /* ---- scrolling: a thumb goes round the wheel, clockwise for down ---- */
+
+  .orbit {
+    position: absolute;
+    inset: 0;
+    transform: rotate(30deg);
+    animation: thumb 6s infinite;
+  }
+
+  .thumb {
+    left: 50%;
+    top: 16px;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    border-radius: 50%;
+    background: var(--aqua);
+    opacity: 0.85;
+  }
+
+  @keyframes thumb {
+    0%,
+    5% {
+      transform: rotate(30deg);
+      animation-timing-function: ease-in-out;
+    }
+    45%,
+    55% {
+      transform: rotate(330deg);
+      animation-timing-function: ease-in-out;
+    }
+    95%,
+    100% {
+      transform: rotate(30deg);
+    }
+  }
+
+  /* ---- locking: the menu button held for three seconds ---- */
+
+  .held {
+    position: absolute;
+    left: 50%;
+    top: -1px;
+    width: 40px;
+    height: 40px;
+    margin-left: -20px;
+    transform: rotate(-90deg);
+  }
+
+  .press {
+    fill: var(--aqua);
+    opacity: 0.3;
+  }
+
+  .ring {
+    fill: none;
+    stroke: var(--aqua);
+    stroke-width: 3;
+    stroke-dasharray: 107;
+    stroke-dashoffset: 0;
+    animation: three-seconds 5s infinite linear;
+  }
+
+  /* three of the five seconds to close, then it stays closed */
+  @keyframes three-seconds {
+    0% {
+      stroke-dashoffset: 107;
+    }
+    60%,
+    100% {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .locked {
+    position: absolute;
+    padding: 5px 14px;
+    border: 2px solid var(--aqua);
+    border-radius: 6px;
+    background: #000;
+    font-family: var(--head);
+    font-weight: 600;
+    font-size: 20px;
+    letter-spacing: 0.08em;
+    color: #f4f4f8;
+    animation: locked 5s infinite;
+  }
+
+  @keyframes locked {
+    0%,
+    58% {
+      opacity: 0;
+    }
+    62%,
+    100% {
+      opacity: 1;
+    }
+  }
+
   /* Still pictures: the card half out, the button marked, the cable in,
-     the paperclip in. */
+     the paperclip in, the thumb on the wheel, the buttons locked. */
   @media (prefers-reduced-motion: reduce) {
     .card {
       animation: none;
@@ -513,7 +682,11 @@
     .here,
     .said,
     .cable,
-    .pin {
+    .pin,
+    .pick.moving,
+    .orbit,
+    .ring,
+    .locked {
       animation: none;
     }
   }

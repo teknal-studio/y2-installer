@@ -9,6 +9,7 @@ vi.mock("./api", () => ({
   onInstallEvent: vi.fn(),
   quitBusy: vi.fn(),
   playerReady: vi.fn(),
+  openTipPage: vi.fn(),
   onQuitAsked: vi.fn(),
   quitAnyway: vi.fn(),
 }));
@@ -21,6 +22,7 @@ const install = vi.mocked(api.install);
 const onInstallEvent = vi.mocked(api.onInstallEvent);
 const quitBusy = vi.mocked(api.quitBusy);
 const playerReady = vi.mocked(api.playerReady);
+const openTipPage = vi.mocked(api.openTipPage);
 const onQuitAsked = vi.mocked(api.onQuitAsked);
 const quitAnyway = vi.mocked(api.quitAnyway);
 
@@ -71,12 +73,17 @@ beforeEach(() => {
   install.mockReturnValue(new Promise(() => {}));
   quitBusy.mockResolvedValue();
   playerReady.mockResolvedValue();
+  openTipPage.mockResolvedValue();
   quitAnyway.mockResolvedValue();
 });
 
 /** Render the installing screen and wait until the install was asked for. */
-async function start(logo: string | null = null, preview: string | null = null) {
-  const view = render(Installing, { logo, preview });
+async function start(
+  logo: string | null = null,
+  preview: string | null = null,
+  onAgain: () => void = () => {},
+) {
+  const view = render(Installing, { logo, preview, onAgain });
   await waitFor(() => expect(install).toHaveBeenCalled());
   return view;
 }
@@ -210,7 +217,7 @@ describe("the installing screen", () => {
 
   test("a_refused_install_shows_its_failure_even_with_no_event", async () => {
     install.mockRejectedValue(NOT_SEEN);
-    render(Installing, { logo: null, preview: null });
+    render(Installing, { logo: null, preview: null, onAgain: () => {} });
     expect(await screen.findByRole("alert")).toHaveTextContent(NOT_SEEN.title);
   });
 
@@ -251,6 +258,15 @@ describe("the installing screen", () => {
     expect(screen.getByText("Now put your card in.")).toBeInTheDocument();
     expect(screen.queryByText(FLASH)).toBeNull();
     expect((screen.getByTestId("y2-logo") as HTMLImageElement).src).toBe(MINE);
+  });
+
+  test("flash_another_device_on_the_done_screen_asks_to_start_again", async () => {
+    const user = userEvent.setup();
+    const onAgain = vi.fn();
+    await start(null, null, onAgain);
+    say({ type: "finished" });
+    await user.click(await screen.findByRole("button", { name: "Flash another device" }));
+    expect(onAgain).toHaveBeenCalledOnce();
   });
 
   test("quitting_while_the_y2_is_written_asks_first", async () => {
@@ -435,8 +451,75 @@ describe("getting the Y2 ready", () => {
 });
 
 describe("the done screen", () => {
+  const CARD_TIP =
+    "Make sure your microSD card is fully rekordbox compatible. Export your library as if it were your USB stick to play a gig somewhere.";
+  const WHEEL_TIP = "Clockwise motion on the click wheel to go down. Counter-clockwise to go up.";
+  const HOLD_TIP =
+    "Hold the back/menu button for 3 seconds to turn on HOLD mode and stop any accidental button presses.";
+  const names = () => screen.getAllByRole("button").map((b) => b.textContent?.trim());
+  const press = (name: string) => screen.getByRole("button", { name });
+  const picture = () => screen.getByTestId("y2").dataset.show;
+
+  test("offers_the_walkthrough_a_coffee_and_another_device", async () => {
+    const user = userEvent.setup();
+    const onAgain = vi.fn();
+    render(Done, { preview: null, onAgain });
+    expect(names()).toEqual(["How to use your Y2", "Buy TEKNAL a coffee", "Flash another device"]);
+
+    await user.click(press("Buy TEKNAL a coffee"));
+    expect(openTipPage).toHaveBeenCalledOnce();
+    expect(onAgain).not.toHaveBeenCalled();
+    await user.click(press("Flash another device"));
+    expect(onAgain).toHaveBeenCalledOnce();
+  });
+
+  test("the_walkthrough_goes_card_wheel_hold_one_at_a_time", async () => {
+    const user = userEvent.setup();
+    render(Done, { preview: null, onAgain: vi.fn() });
+    await user.click(press("How to use your Y2"));
+    expect(screen.getByText(CARD_TIP)).toBeInTheDocument();
+    expect(screen.queryByText("Now put your card in.")).toBeNull();
+    expect(names()).toEqual(["Next"]);
+    expect(picture()).toBe("logo");
+
+    await user.click(press("Next"));
+    expect(screen.getByText(WHEEL_TIP)).toBeInTheDocument();
+    expect(screen.queryByText(CARD_TIP)).toBeNull();
+    expect(names()).toEqual(["Next"]);
+    expect(picture()).toBe("wheel");
+
+    await user.click(press("Next"));
+    expect(screen.getByText(HOLD_TIP)).toBeInTheDocument();
+    expect(picture()).toBe("hold");
+  });
+
+  test("the_walkthrough_ends_with_a_coffee_and_another_device", async () => {
+    const user = userEvent.setup();
+    const onAgain = vi.fn();
+    render(Done, { preview: null, onAgain });
+    await user.click(press("How to use your Y2"));
+    await user.click(press("Next"));
+    await user.click(press("Next"));
+    expect(names()).toEqual(["Buy TEKNAL a coffee", "Flash another device"]);
+    await user.click(press("Buy TEKNAL a coffee"));
+    expect(openTipPage).toHaveBeenCalledOnce();
+    await user.click(press("Flash another device"));
+    expect(onAgain).toHaveBeenCalledOnce();
+  });
+
+  test("each_walkthrough_step_takes_the_focus", async () => {
+    const user = userEvent.setup();
+    render(Done, { preview: null, onAgain: vi.fn() });
+    await user.click(press("How to use your Y2"));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
+    const first = screen.getByRole("heading", { level: 2 });
+    await user.click(press("Next"));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
+    expect(screen.getByRole("heading", { level: 2 })).not.toBe(first);
+  });
+
   test("says_what_to_do_next_in_order", () => {
-    render(Done, { preview: null });
+    render(Done, { preview: null, onAgain: vi.fn() });
     const steps = screen.getAllByRole("listitem").map((li) => li.textContent?.trim());
     expect(steps).toEqual([
       "Unplug the Y2, press the pinhole once with your paperclip, then turn it on. The first start takes a few minutes.",
@@ -446,7 +529,7 @@ describe("the done screen", () => {
   });
 
   test("shows_the_paperclip_going_into_the_pinhole", () => {
-    render(Done, { preview: null });
+    render(Done, { preview: null, onAgain: vi.fn() });
     expect(screen.getByTestId("y2").dataset.show).toBe("pin");
     expect(screen.getByTestId("y2-pin")).toBeInTheDocument();
   });
