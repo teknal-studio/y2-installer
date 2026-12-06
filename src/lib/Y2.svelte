@@ -26,14 +26,14 @@
     <svg class="card" data-testid="y2-card" aria-hidden="true" viewBox="0 0 54 40">
       <path
         class="body"
-        d="M3 1 H51 Q53 1 53 3 V32 Q53 34 51 34 H41 L38 30 H34 L31 39 H3 Q1 39 1 37 V3 Q1 1 3 1 Z"
+        d="M3 39 H51 Q53 39 53 37 V8 Q53 6 51 6 H41 L38 10 H34 L31 1 H3 Q1 1 1 3 V37 Q1 39 3 39 Z"
       />
       <path class="ridge" d="M5 5 V35" />
-      {#each [5, 9, 13, 17, 21, 25, 29] as y (y)}
+      {#each [9, 13, 17, 21, 25, 29, 33] as y (y)}
         <rect class="contact" x="43" {y} width="8" height="2.6" rx="0.6" />
       {/each}
-      <text x="9" y="17">micro</text>
-      <text class="big" x="9" y="30">SD</text>
+      <text x="9" y="19">micro</text>
+      <text class="big" x="9" y="32">SD</text>
     </svg>
   {:else if show === "power"}
     <span class="key upper" aria-hidden="true"></span>
