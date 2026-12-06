@@ -68,7 +68,7 @@
   }
 
   .side {
-    padding: 24px 38px 22px;
+    padding: 20px 38px 22px;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -84,7 +84,7 @@
     font-weight: 500;
     font-size: 34px;
     line-height: 1.15;
-    margin: 14px 0 12px;
+    margin: 12px 0 10px;
   }
 
   .body {
@@ -93,7 +93,7 @@
   }
 
   .foot {
-    padding-top: 16px;
+    padding-top: 14px;
     border-top: 1px solid var(--line);
     display: flex;
     align-items: center;
