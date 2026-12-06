@@ -47,9 +47,29 @@ export const logoStep = {
   usingYours: "Using your logo.",
   useOurs: "Use the TEKNAL STUDIO logo",
   checking: "Checking your image…",
-  warning: "Installing erases everything stored on the Y2 itself.",
   button: "Install on my Y2",
   yourLogoAlt: "Your logo",
+} as const;
+
+/** Getting the Y2 ready to be written, a step at a time. */
+export const prepare = {
+  card: {
+    title: "Remove the microSD card if one is inserted",
+    button: "My device does not have an SD card in it",
+  },
+  power: {
+    title: "Make sure the device is turned off",
+    note: 'Hold the small bottom button on the right side until it says "Powering off".',
+    button: "My device is powered off",
+    /** what the Y2's own screen says as it turns off */
+    onScreen: "Powering off",
+  },
+  cable: {
+    title: "Connect the device with a USB-C cable",
+    note: "Waiting for your Y2…",
+    /** what the drawn Y2's screen says while it waits for the cable */
+    onScreen: "PLUG ME IN, BABE",
+  },
 } as const;
 
 export const installing = {
@@ -57,7 +77,6 @@ export const installing = {
     firmware: "Getting the firmware",
     build: "Building your ROM",
     logo: "Adding your logo",
-    connect: "Take the card out, turn the Y2 off, then plug it in",
     flash: "Installing on your Y2",
   },
   whileFlashing: "Leave the Y2 plugged in.",
@@ -85,4 +104,38 @@ export const done = {
     "Unplug the Y2, press the pinhole once with your paperclip, then turn it on. The first start takes a few minutes.",
     "Now put your card in.",
   ],
+  howTo: "How to use your Y2",
+  coffee: "Buy TEKNAL a coffee",
+  again: "Flash another device",
+} as const;
+
+/** A short walkthrough of the Y2, a step at a time, from the done screen. */
+export const howTo = {
+  next: "Next",
+  count: (n: number, of: number) => `${n} of ${of}`,
+  steps: [
+    {
+      show: "logo",
+      title: "Load your card",
+      text: "Make sure your microSD card is fully rekordbox compatible. Export your library as if it were your USB stick to play a gig somewhere.",
+    },
+    {
+      show: "wheel",
+      title: "Scroll with the click wheel",
+      text: "Clockwise motion on the click wheel to go down. Counter-clockwise to go up.",
+    },
+    {
+      show: "hold",
+      title: "Lock the buttons",
+      text: "Hold the back/menu button for 3 seconds to turn on HOLD mode and stop any accidental button presses.",
+    },
+  ],
+  /** under the last step: the way back out, and where to ask for help */
+  unlock: "Turn off HOLD mode by holding back/menu another 3 seconds.",
+  enjoy: "Enjoy your new device! Yell at me on Instagram for more help.",
+  instagram: { label: "@DJ_TEKNAL", name: "DJ_TEKNAL on Instagram" },
+  /** what the Y2 itself says while Back is held, and once it is locked */
+  onScreen: { ring: "HOLD TO LOCK", on: "HOLD ON" },
+  /** beside the menu button on the drawn Y2 while it is held */
+  onButton: "HOLD",
 } as const;

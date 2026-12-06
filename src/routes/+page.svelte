@@ -22,5 +22,14 @@
   />
 {:else}
   <!-- starts the install, and shows the done screen when it ends -->
-  <Installing {logo} {preview} />
+  <Installing
+    {logo}
+    {preview}
+    onAgain={() => {
+      // another Y2: from the top, with nothing kept
+      logo = null;
+      preview = null;
+      screen = "checklist";
+    }}
+  />
 {/if}

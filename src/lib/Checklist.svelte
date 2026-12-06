@@ -57,7 +57,7 @@
     display: grid;
     grid-template-columns: 22px 1fr;
     gap: 14px;
-    padding: 9px 0;
+    padding: 8px 0;
   }
 
   input {
@@ -87,7 +87,7 @@
     display: block;
     color: var(--quiet);
     font-size: 14px;
-    line-height: 1.4;
+    line-height: 1.35;
   }
 
   small + small {

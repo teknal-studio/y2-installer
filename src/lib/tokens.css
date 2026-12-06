@@ -75,6 +75,15 @@ body {
   transform: translateY(1px);
 }
 
+/* a button that isn't the main thing to do */
+.btn.quiet {
+  padding: 10px 14px;
+  font-size: 14px;
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--paper);
+}
+
 /* looks like a link, is a button */
 .link {
   font: inherit;
@@ -85,4 +94,11 @@ body {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+
+/* anything that can be pressed says so */
+button:not(:disabled),
+label:has(input[type="checkbox"]),
+input[type="checkbox"] {
+  cursor: pointer;
 }

@@ -92,7 +92,6 @@
     >
       {logoStep.button}
     </button>
-    <p class="warning">{logoStep.warning}</p>
   {/snippet}
 </Frame>
 
@@ -132,11 +131,5 @@
 
   .refused span {
     color: var(--quiet);
-  }
-
-  .warning {
-    margin: 0;
-    color: var(--quiet);
-    font-size: 14px;
   }
 </style>

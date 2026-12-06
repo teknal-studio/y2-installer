@@ -13,6 +13,7 @@ vi.mock("./api", () => ({
 import * as api from "./api";
 import Checklist from "./Checklist.svelte";
 import LogoStep from "./LogoStep.svelte";
+import Y2 from "./Y2.svelte";
 
 const checkLogo = vi.mocked(api.checkLogo);
 const chooseLogo = vi.mocked(api.chooseLogo);
@@ -113,12 +114,10 @@ describe("the logo step", () => {
   const install = () => screen.getByRole("button", { name: "Install on my Y2" });
   const choose = () => screen.getByRole("button", { name: "choose a file" });
 
-  test("starts_with_our_logo_and_the_warning", () => {
+  test("starts_with_our_logo_and_no_erase_warning", () => {
     render(LogoStep, { onInstall: vi.fn() });
     expect(onTheY2().alt).toBe("TEKNAL STUDIO");
-    expect(
-      screen.getByText("Installing erases everything stored on the Y2 itself."),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/erases/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Use the TEKNAL STUDIO logo" })).toBeNull();
   });
 
@@ -245,5 +244,65 @@ describe("the logo step", () => {
     expect(onTheY2().src).toBe(OTHER);
     await userEvent.setup().click(install());
     expect(onInstall).toHaveBeenCalledWith("/b.png", OTHER);
+  });
+});
+
+describe("the drawn Y2", () => {
+  const parts = ["y2-card", "y2-power", "y2-cable", "y2-pin", "y2-thumb", "y2-ring", "y2-press"];
+  const draw = (show?: "logo" | "card" | "power" | "cable" | "pin" | "wheel" | "hold") =>
+    render(Y2, { logo: MINE, alt: "Your logo", show });
+  const drawn = () => parts.filter((part) => screen.queryByTestId(part));
+
+  test("shows_the_logo_alone_by_default", () => {
+    draw();
+    expect(onTheY2().src).toBe(MINE);
+    expect(drawn()).toEqual([]);
+  });
+
+  test("card_shows_the_card_and_keeps_the_logo", () => {
+    draw("card");
+    expect(drawn()).toEqual(["y2-card"]);
+    expect(onTheY2().src).toBe(MINE);
+  });
+
+  test("power_shows_the_button_and_says_powering_off", () => {
+    draw("power");
+    expect(drawn()).toEqual(["y2-power"]);
+    expect(screen.getByText("Powering off")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+  });
+
+  test("cable_shows_the_plug_on_a_dark_screen", () => {
+    draw("cable");
+    expect(drawn()).toEqual(["y2-cable"]);
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+    expect(screen.queryByText("Powering off")).toBeNull();
+  });
+
+  test("cable_has_the_y2_ask_to_be_plugged_in", () => {
+    draw("cable");
+    expect(screen.getByText("PLUG ME IN, BABE")).toBeInTheDocument();
+  });
+
+  test("wheel_shows_a_thumb_going_round_and_a_list_on_the_screen", () => {
+    draw("wheel");
+    expect(drawn()).toEqual(["y2-thumb"]);
+    expect(screen.getByTestId("y2-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+  });
+
+  test("hold_shows_the_y2s_own_countdown_and_the_menu_button_held", () => {
+    draw("hold");
+    expect(drawn()).toEqual(["y2-ring", "y2-press"]);
+    expect(screen.getByText("HOLD")).toBeInTheDocument();
+    expect(screen.getByText("HOLD TO LOCK")).toBeInTheDocument();
+    expect(screen.getByText("HOLD ON")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+  });
+
+  test("pin_shows_the_paperclip_and_keeps_the_logo", () => {
+    draw("pin");
+    expect(drawn()).toEqual(["y2-pin"]);
+    expect(onTheY2().src).toBe(MINE);
   });
 });
