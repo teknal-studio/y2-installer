@@ -21,19 +21,16 @@
 
 <div class="around" data-testid="y2" data-show={show}>
   {#if show === "card"}
-    <!-- a microSD card on its side: the ridge end stays out, the gold
-         contacts go in first -->
-    <svg class="card" data-testid="y2-card" aria-hidden="true" viewBox="0 0 54 40">
+    <!-- a microSD card as it goes in: contacts first and facing up, the
+         notched edge towards the top of the Y2 -->
+    <svg class="card" data-testid="y2-card" aria-hidden="true" viewBox="-1 -1 60 45">
       <path
         class="body"
-        d="M3 39 H51 Q53 39 53 37 V8 Q53 6 51 6 H41 L38 10 H34 L31 1 H3 Q1 1 1 3 V37 Q1 39 3 39 Z"
+        d="M1 0 H23.2 V2 H27.7 V0 H34.3 L38.9 4.6 H57 Q58 4.6 58 5.6 V42 Q58 43 57 43 H1 Q0 43 0 42 V1 Q0 0 1 0 Z"
       />
-      <path class="ridge" d="M5 5 V35" />
-      {#each [9, 13, 17, 21, 25, 29, 33] as y (y)}
-        <rect class="contact" x="43" {y} width="8" height="2.6" rx="0.6" />
+      {#each [0, 1, 2, 3, 4, 5, 6, 7] as n (n)}
+        <rect class="contact" x="43" y={7.2 + n * 4.3} width="11.6" height="3.3" />
       {/each}
-      <text x="9" y="19">micro</text>
-      <text class="big" x="9" y="32">SD</text>
     </svg>
   {:else if show === "power"}
     <span class="key upper" aria-hidden="true"></span>
@@ -190,22 +187,23 @@
 
   /* ---- taking the card out: pushed in, it clicks, it springs out ---- */
 
+  /* two thirds of the way down the left side */
   .slot {
     position: absolute;
     background: #101014;
     left: 0;
-    top: 244px;
+    top: 280px;
     width: 3px;
-    height: 46px;
+    height: 52px;
     border-radius: 0 2px 2px 0;
   }
 
   .card {
     position: absolute;
     left: -3px;
-    top: 247px;
-    width: 54px;
-    height: 40px;
+    top: 283px;
+    width: 60px;
+    height: 45px;
     animation: card-out 4s infinite;
   }
 
@@ -213,28 +211,11 @@
     fill: #1b1b24;
     stroke: var(--aqua);
     stroke-width: 1.5;
-  }
-
-  .card .ridge {
-    stroke: #77778c;
-    stroke-width: 2;
-    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .card .contact {
     fill: #d9b44a;
-  }
-
-  .card text {
-    font-family: var(--body);
-    font-size: 8px;
-    fill: #f4f4f8;
-  }
-
-  .card .big {
-    font-family: var(--head);
-    font-weight: 600;
-    font-size: 13px;
   }
 
   /* pushed in, it clicks and springs out; then it is taken out whole */
@@ -261,11 +242,11 @@
     }
     68%,
     90% {
-      transform: translateX(-58px);
+      transform: translateX(-61px);
       opacity: 1;
     }
     100% {
-      transform: translateX(-58px);
+      transform: translateX(-61px);
       opacity: 0;
     }
   }
@@ -280,14 +261,15 @@
     background: #8e8e88;
   }
 
+  /* near the top of the right side: a long one, then the short one */
   .upper {
-    top: 118px;
-    height: 44px;
+    top: 54px;
+    height: 76px;
   }
 
   .lower {
-    top: 176px;
-    height: 22px;
+    top: 161px;
+    height: 36px;
     background: var(--aqua);
     animation: held 4s infinite;
   }
@@ -296,7 +278,7 @@
   .here {
     position: absolute;
     right: -32px;
-    top: 176px;
+    top: 168px;
     border: 11px solid transparent;
     border-right-color: var(--aqua);
     border-left-width: 0;
