@@ -11,6 +11,7 @@
     logo = lockup,
     logoAlt = brand,
     dropping = false,
+    show = "logo",
     caption,
     children,
     foot,
@@ -18,6 +19,8 @@
     logo?: string;
     logoAlt?: string;
     dropping?: boolean;
+    /** What the drawn Y2 is showing the user how to do, if anything. */
+    show?: "logo" | "card" | "power" | "cable";
     caption?: Snippet;
     children?: Snippet;
     foot?: Snippet;
@@ -26,7 +29,7 @@
 
 <div class="frame">
   <section class="stage">
-    <Y2 {logo} alt={logoAlt} {dropping} />
+    <Y2 {logo} alt={logoAlt} {dropping} {show} />
     <p class="caption">{@render caption?.()}</p>
   </section>
   <main class="side">

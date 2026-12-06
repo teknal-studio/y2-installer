@@ -13,6 +13,7 @@ vi.mock("./api", () => ({
 import * as api from "./api";
 import Checklist from "./Checklist.svelte";
 import LogoStep from "./LogoStep.svelte";
+import Y2 from "./Y2.svelte";
 
 const checkLogo = vi.mocked(api.checkLogo);
 const chooseLogo = vi.mocked(api.chooseLogo);
@@ -243,5 +244,38 @@ describe("the logo step", () => {
     expect(onTheY2().src).toBe(OTHER);
     await userEvent.setup().click(install());
     expect(onInstall).toHaveBeenCalledWith("/b.png", OTHER);
+  });
+});
+
+describe("the drawn Y2", () => {
+  const parts = ["y2-card", "y2-power", "y2-cable"];
+  const draw = (show?: "logo" | "card" | "power" | "cable") =>
+    render(Y2, { logo: MINE, alt: "Your logo", show });
+  const drawn = () => parts.filter((part) => screen.queryByTestId(part));
+
+  test("shows_the_logo_alone_by_default", () => {
+    draw();
+    expect(onTheY2().src).toBe(MINE);
+    expect(drawn()).toEqual([]);
+  });
+
+  test("card_shows_the_card_and_keeps_the_logo", () => {
+    draw("card");
+    expect(drawn()).toEqual(["y2-card"]);
+    expect(onTheY2().src).toBe(MINE);
+  });
+
+  test("power_shows_the_button_and_says_powering_off", () => {
+    draw("power");
+    expect(drawn()).toEqual(["y2-power"]);
+    expect(screen.getByText("Powering off")).toBeInTheDocument();
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+  });
+
+  test("cable_shows_the_plug_on_a_dark_screen", () => {
+    draw("cable");
+    expect(drawn()).toEqual(["y2-cable"]);
+    expect(screen.queryByTestId("y2-logo")).toBeNull();
+    expect(screen.queryByText("Powering off")).toBeNull();
   });
 });

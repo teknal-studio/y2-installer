@@ -51,6 +51,25 @@ export const logoStep = {
   yourLogoAlt: "Your logo",
 } as const;
 
+/** Getting the Y2 ready to be written, a step at a time. */
+export const prepare = {
+  card: {
+    title: "Remove the microSD card if one is inserted",
+    button: "My device does not have an SD card in it",
+  },
+  power: {
+    title: "Make sure the device is turned off",
+    note: 'Hold the small bottom button on the right side until it says "Powering off".',
+    button: "My device is powered off",
+    /** what the Y2's own screen says as it turns off */
+    onScreen: "Powering off",
+  },
+  cable: {
+    title: "Connect the device with a USB-C cable",
+    note: "Waiting for your Y2…",
+  },
+} as const;
+
 export const installing = {
   lines: {
     firmware: "Getting the firmware",
