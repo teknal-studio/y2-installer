@@ -926,11 +926,11 @@
     .pin,
     .pick.moving,
     .orbit,
-    .hold,
-    .hold *,
-    .press,
-    .press::after,
-    .hint {
+    .y2 .hold,
+    .y2 .hold *,
+    .y2 .press,
+    .y2 .press::after,
+    .y2 .hint {
       animation: none;
     }
   }
