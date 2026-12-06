@@ -10,6 +10,7 @@ vi.mock("./api", () => ({
   quitBusy: vi.fn(),
   playerReady: vi.fn(),
   openTipPage: vi.fn(),
+  openInstagram: vi.fn(),
   onQuitAsked: vi.fn(),
   quitAnyway: vi.fn(),
 }));
@@ -23,6 +24,7 @@ const onInstallEvent = vi.mocked(api.onInstallEvent);
 const quitBusy = vi.mocked(api.quitBusy);
 const playerReady = vi.mocked(api.playerReady);
 const openTipPage = vi.mocked(api.openTipPage);
+const openInstagram = vi.mocked(api.openInstagram);
 const onQuitAsked = vi.mocked(api.onQuitAsked);
 const quitAnyway = vi.mocked(api.quitAnyway);
 
@@ -74,6 +76,7 @@ beforeEach(() => {
   quitBusy.mockResolvedValue();
   playerReady.mockResolvedValue();
   openTipPage.mockResolvedValue();
+  openInstagram.mockResolvedValue();
   quitAnyway.mockResolvedValue();
 });
 
@@ -500,11 +503,29 @@ describe("the done screen", () => {
     await user.click(press("How to use your Y2"));
     await user.click(press("Next"));
     await user.click(press("Next"));
-    expect(names()).toEqual(["Buy TEKNAL a coffee", "Flash another device"]);
+    expect(names()).toEqual(["@DJ_TEKNAL", "Buy TEKNAL a coffee", "Flash another device"]);
     await user.click(press("Buy TEKNAL a coffee"));
     expect(openTipPage).toHaveBeenCalledOnce();
     await user.click(press("Flash another device"));
     expect(onAgain).toHaveBeenCalledOnce();
+  });
+
+  test("the_last_step_says_how_to_unlock_and_points_at_instagram", async () => {
+    const user = userEvent.setup();
+    render(Done, { preview: null, onAgain: vi.fn() });
+    await user.click(press("How to use your Y2"));
+    await user.click(press("Next"));
+    expect(screen.queryByText(/Instagram/)).toBeNull();
+    await user.click(press("Next"));
+    expect(
+      screen.getByText("Turn off HOLD mode by holding back/menu another 3 seconds."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Enjoy your new device! Yell at me on Instagram for more help."),
+    ).toBeInTheDocument();
+    await user.click(press("DJ_TEKNAL on Instagram"));
+    expect(openInstagram).toHaveBeenCalledOnce();
+    expect(openTipPage).not.toHaveBeenCalled();
   });
 
   test("each_walkthrough_step_takes_the_focus", async () => {

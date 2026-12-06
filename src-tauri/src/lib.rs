@@ -29,6 +29,7 @@ pub fn run() {
             commands::quit_busy,
             commands::player_ready,
             commands::open_tip_page,
+            commands::open_instagram,
             commands::can_quit,
             commands::quit_anyway,
         ])

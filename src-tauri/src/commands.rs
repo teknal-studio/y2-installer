@@ -12,9 +12,12 @@ use crate::install::{self, Dirs, Event, KitSource, Options, Session};
 
 /// The event the installing screen listens to. Its payload is an `Event`.
 pub const INSTALL_EVENT: &str = "install-event";
-/// Where people can tip TEKNAL. The one web page the app opens, and only
-/// when asked to; the screens can't hand it any other address.
+/// Where people can tip TEKNAL. With `INSTAGRAM_PAGE`, the only web pages
+/// the app opens, and only when asked to; the screens can't hand it any
+/// other address.
 pub const TIP_PAGE: &str = "https://ko-fi.com/teknal";
+/// Where people can ask TEKNAL for help.
+pub const INSTAGRAM_PAGE: &str = "https://instagram.com/DJ_TEKNAL";
 /// Sent when the user tries to quit while the player is being written.
 pub const QUIT_ASKED: &str = "quit-asked";
 
@@ -144,11 +147,24 @@ pub fn player_ready(session: State<'_, Arc<Session>>) {
     session.player_ready();
 }
 
+/// Open one of the app's own pages in the user's browser.
+fn open_page(page: &'static str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("/usr/bin/open").arg(page).spawn();
+    #[cfg(not(target_os = "macos"))]
+    let _ = page;
+}
+
 /// Open the tip page in the user's own browser.
 #[tauri::command]
 pub fn open_tip_page() {
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("/usr/bin/open").arg(TIP_PAGE).spawn();
+    open_page(TIP_PAGE);
+}
+
+/// Open TEKNAL's Instagram in the user's own browser.
+#[tauri::command]
+pub fn open_instagram() {
+    open_page(INSTAGRAM_PAGE);
 }
 
 /// False while the player is being written.

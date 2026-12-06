@@ -4,7 +4,7 @@
   // also show how to handle the real one: the card coming out of its left
   // side, the button that turns it off, the cable going in underneath, and
   // the paperclip that restarts it; and how to use it: a thumb going round
-  // the wheel, and the menu button held to lock the buttons.
+  // the wheel, and the countdown the Y2 shows while its buttons are locked.
   import { howTo, prepare } from "./copy";
 
   let {
@@ -80,7 +80,23 @@
           <b class="pick" class:moving={show === "wheel"}></b>
         </span>
         {#if show === "hold"}
-          <span class="locked" aria-hidden="true">{howTo.held}</span>
+          <!-- what the Y2 itself draws over the screen while Back is held:
+               a ring that counts three seconds down, then HOLD ON -->
+          <span class="hold" aria-hidden="true">
+            <span class="down">
+              <span class="count">
+                <svg class="ring" data-testid="y2-ring" viewBox="0 0 60 60">
+                  <circle class="track" cx="30" cy="30" r="25" />
+                  <circle class="arc" cx="30" cy="30" r="25" />
+                </svg>
+                {#each [3, 2, 1] as n (n)}
+                  <b class="n{n}">{n}</b>
+                {/each}
+              </span>
+              <em>{howTo.onScreen.ring}</em>
+            </span>
+            <strong>{howTo.onScreen.on}</strong>
+          </span>
         {/if}
       {/if}
     </div>
@@ -91,12 +107,6 @@
       <span class="b">▸II / ■</span>
       {#if show === "wheel"}
         <span class="orbit"><span class="thumb" data-testid="y2-thumb"></span></span>
-      {:else if show === "hold"}
-        <!-- a ring that takes three seconds to close, round the menu button -->
-        <svg class="held" data-testid="y2-held" viewBox="0 0 40 40">
-          <circle class="press" cx="20" cy="20" r="11" />
-          <circle class="ring" cx="20" cy="20" r="17" />
-        </svg>
       {/if}
     </div>
     {#if show === "card"}
@@ -130,6 +140,7 @@
     place-items: center;
     perspective: 640px;
     overflow: hidden;
+    position: relative;
     border: 9px solid #101014;
     border-radius: 10px;
   }
@@ -558,12 +569,12 @@
     0%,
     5% {
       transform: translateY(0);
-      animation-timing-function: steps(4, jump-none);
+      animation-timing-function: steps(5, jump-none);
     }
     45%,
     55% {
       transform: translateY(104px);
-      animation-timing-function: steps(4, jump-none);
+      animation-timing-function: steps(5, jump-none);
     }
     95%,
     100% {
@@ -608,70 +619,181 @@
     }
   }
 
-  /* ---- locking: the menu button held for three seconds ---- */
+  /* ---- locking: the Y2's own countdown, over a dimmed screen ---- */
 
-  .held {
+  /* six seconds: Back goes down, the ring counts 3, 2, 1, HOLD ON shows,
+     the list comes back */
+  .hold {
     position: absolute;
-    left: 50%;
-    top: -1px;
-    width: 40px;
-    height: 40px;
-    margin-left: -20px;
-    transform: rotate(-90deg);
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 75%);
+    font-family: ui-monospace, Menlo, monospace;
+    font-weight: 700;
+    font-style: normal;
+    color: #fff;
+    animation: hold-over 6s infinite step-end;
   }
 
-  .press {
-    fill: var(--aqua);
-    opacity: 0.3;
+  .down,
+  .hold strong {
+    grid-area: 1 / 1;
+  }
+
+  .down {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    animation: hold-down 6s infinite step-end;
+  }
+
+  .count {
+    position: relative;
+    width: 84px;
+    height: 84px;
+    display: grid;
+    place-items: center;
   }
 
   .ring {
-    fill: none;
-    stroke: var(--aqua);
-    stroke-width: 3;
-    stroke-dasharray: 107;
-    stroke-dashoffset: 0;
-    animation: three-seconds 5s infinite linear;
+    position: absolute;
+    inset: 0;
+    transform: rotate(-90deg);
   }
 
-  /* three of the five seconds to close, then it stays closed */
-  @keyframes three-seconds {
+  .ring circle {
+    fill: none;
+    stroke-width: 5;
+  }
+
+  .track {
+    stroke: #444;
+  }
+
+  /* the still picture: a third of the way round, on 2 */
+  .arc {
+    stroke: #fff;
+    stroke-dasharray: 157.08;
+    stroke-dashoffset: 104.72;
+    animation: hold-arc 6s infinite linear;
+  }
+
+  .count b {
+    grid-area: 1 / 1;
+    font-size: 30px;
+    line-height: 1;
+    opacity: 0;
+  }
+
+  .count .n2 {
+    opacity: 1;
+  }
+
+  .n3 {
+    animation: hold-3 6s infinite step-end;
+  }
+
+  .count .n2 {
+    animation: hold-2 6s infinite step-end;
+  }
+
+  .n1 {
+    animation: hold-1 6s infinite step-end;
+  }
+
+  .hold em {
+    font-style: normal;
+    font-size: 15px;
+    letter-spacing: 0.02em;
+  }
+
+  .hold strong {
+    font-size: 24px;
+    opacity: 0;
+    animation: hold-on 6s infinite step-end;
+  }
+
+  @keyframes hold-over {
     0% {
-      stroke-dashoffset: 107;
+      opacity: 0;
     }
-    60%,
+    8% {
+      opacity: 1;
+    }
+    83% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hold-down {
+    0% {
+      opacity: 1;
+    }
+    58% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hold-arc {
+    0%,
+    8% {
+      stroke-dashoffset: 157.08;
+    }
+    58%,
     100% {
       stroke-dashoffset: 0;
     }
   }
 
-  .locked {
-    position: absolute;
-    padding: 5px 14px;
-    border: 2px solid var(--aqua);
-    border-radius: 6px;
-    background: #000;
-    font-family: var(--head);
-    font-weight: 600;
-    font-size: 20px;
-    letter-spacing: 0.08em;
-    color: #f4f4f8;
-    animation: locked 5s infinite;
+  @keyframes hold-3 {
+    0% {
+      opacity: 1;
+    }
+    24.67% {
+      opacity: 0;
+    }
   }
 
-  @keyframes locked {
-    0%,
+  @keyframes hold-2 {
+    0% {
+      opacity: 0;
+    }
+    24.67% {
+      opacity: 1;
+    }
+    41.33% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes hold-1 {
+    0% {
+      opacity: 0;
+    }
+    41.33% {
+      opacity: 1;
+    }
     58% {
       opacity: 0;
     }
-    62%,
-    100% {
+  }
+
+  @keyframes hold-on {
+    0% {
+      opacity: 0;
+    }
+    58% {
       opacity: 1;
+    }
+    83% {
+      opacity: 0;
     }
   }
 
   /* Still pictures: the card half out, the button marked, the cable in,
-     the paperclip in, the thumb on the wheel, the buttons locked. */
+     the paperclip in, the thumb on the wheel, the countdown on 2. */
   @media (prefers-reduced-motion: reduce) {
     .card {
       animation: none;
@@ -685,8 +807,8 @@
     .pin,
     .pick.moving,
     .orbit,
-    .ring,
-    .locked {
+    .hold,
+    .hold * {
       animation: none;
     }
   }

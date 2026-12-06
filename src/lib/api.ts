@@ -63,6 +63,11 @@ export function openTipPage(): Promise<void> {
   return invoke<void>("open_tip_page");
 }
 
+/** Open TEKNAL's Instagram in the user's browser. The app knows the address. */
+export function openInstagram(): Promise<void> {
+  return invoke<void>("open_instagram");
+}
+
 /** The user tried to quit while the Y2 is being written. */
 export function onQuitAsked(handler: () => void): Promise<() => void> {
   return listenTo<unknown>("quit-asked", () => handler());

@@ -2,7 +2,7 @@
   // Screen 4: it's on the Y2. What the user does next, in order; then, if
   // they like, a short walkthrough of the Y2, a tip for TEKNAL, or another
   // Y2 to install on.
-  import { openTipPage } from "./api";
+  import { openInstagram, openTipPage } from "./api";
   import { done, howTo, logoStep } from "./copy";
   import Frame from "./Frame.svelte";
 
@@ -59,6 +59,18 @@
         <h2 tabindex="-1" bind:this={title}>{step.title}</h2>
       {/key}
       <p>{step.text}</p>
+      {#if at === last}
+        <p>{howTo.unlock}</p>
+        <p class="enjoy">{howTo.enjoy}</p>
+        <button class="btn quiet insta" aria-label={howTo.instagram.name} onclick={openInstagram}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="5" />
+            <circle cx="12" cy="12" r="4.2" />
+            <circle class="dot" cx="17.2" cy="6.8" r="1.1" />
+          </svg>
+          {howTo.instagram.label}
+        </button>
+      {/if}
     </section>
   {/if}
 
@@ -160,9 +172,34 @@
   }
 
   .tip p:not(.count) {
-    margin: 0;
+    margin: 0 0 10px;
     color: var(--quiet);
     font-size: 17px;
     max-width: 40ch;
+  }
+
+  .tip p.enjoy {
+    margin-top: 18px;
+    color: var(--paper);
+  }
+
+  /* the Instagram mark, drawn plain: no gradient outside our logo */
+  .insta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .insta svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+  }
+
+  .insta .dot {
+    fill: currentColor;
+    stroke: none;
   }
 </style>

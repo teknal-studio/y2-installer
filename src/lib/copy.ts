@@ -130,6 +130,10 @@ export const howTo = {
       text: "Hold the back/menu button for 3 seconds to turn on HOLD mode and stop any accidental button presses.",
     },
   ],
-  /** what the drawn Y2's screen says once the buttons are locked */
-  held: "HOLD",
+  /** under the last step: the way back out, and where to ask for help */
+  unlock: "Turn off HOLD mode by holding back/menu another 3 seconds.",
+  enjoy: "Enjoy your new device! Yell at me on Instagram for more help.",
+  instagram: { label: "@DJ_TEKNAL", name: "DJ_TEKNAL on Instagram" },
+  /** what the Y2 itself says while Back is held, and once it is locked */
+  onScreen: { ring: "HOLD TO LOCK", on: "HOLD ON" },
 } as const;
