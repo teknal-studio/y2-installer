@@ -106,7 +106,11 @@
   }
 
   /** The Y2 is off: the app may start looking for it. */
-  function isOff() {
+  function isOff(click: MouseEvent) {
+    // This button appears where the one before it was, so the second click
+    // of a double click on that one lands here. It doesn't count: the user
+    // hasn't read this step yet.
+    if (click.detail > 1) return;
     // said once: the button goes with the step
     if (preparing !== "power") return;
     preparing = "cable";
@@ -117,6 +121,14 @@
     busy = null;
     quitBusy();
   }
+
+  /** The step's heading, to hand the focus to. */
+  let stepTitle: HTMLHeadingElement | undefined = $state();
+  // The install waits on each step, and the button just pressed is gone:
+  // put the focus on the new step so a screen reader says what to do.
+  $effect(() => {
+    if (preparing) stepTitle?.focus();
+  });
 
   onMount(() => {
     let stops: (() => void)[] = [];
@@ -150,9 +162,13 @@
     {:else if preparing}
       {@const step = prepare[preparing]}
       <section class="step">
-        <h2>{step.title}</h2>
+        {#key preparing}
+          <h2 tabindex="-1" bind:this={stepTitle}>{step.title}</h2>
+        {/key}
         {#if preparing === "cable"}
-          <p class="looking"><span class="mark" aria-hidden="true"></span>{prepare.cable.note}</p>
+          <p class="looking" role="status">
+            <span class="mark" aria-hidden="true"></span>{prepare.cable.note}
+          </p>
         {:else if "note" in step}
           <p>{step.note}</p>
         {/if}
@@ -299,6 +315,11 @@
     font-size: 24px;
     line-height: 1.2;
     margin: 0 0 12px;
+  }
+
+  /* focused by the app, not by the user: no ring */
+  .step h2:focus {
+    outline: none;
   }
 
   .step p {

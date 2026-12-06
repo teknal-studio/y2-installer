@@ -136,6 +136,10 @@ pub struct Session {
     go: Notify,
     /// The user's word that the player is ready to be plugged in.
     ready: Notify,
+    /// True while the install waits for that word, with nothing running.
+    parked: AtomicBool,
+    /// Tells an install that is waiting for that word to give way.
+    give_way: Notify,
     /// How to stop the flasher, while one runs.
     flasher: std::sync::Mutex<Option<crate::flasher::Stopper>>,
 }
@@ -185,6 +189,7 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         *self.0.flasher.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.0.flashing.store(false, Ordering::SeqCst);
+        self.0.parked.store(false, Ordering::SeqCst);
         self.0.running.store(false, Ordering::SeqCst);
     }
 }
@@ -244,18 +249,46 @@ pub async fn install(
     kit: KitSource,
     on: &(dyn Fn(Event) + Sync),
 ) -> Result<(), Error> {
-    if session.running.swap(true, Ordering::SeqCst) {
+    if session.running.swap(true, Ordering::SeqCst) && !take_over(session).await {
         // the run in progress owns the screen; say nothing through `on`
         return Err(Error::AlreadyRunning);
     }
     let _running = Running(session);
     let _awake = Awake::start();
     let result = run(session, &opts, flasher, &kit, on).await;
-    match &result {
-        Ok(()) => on(Event::Finished),
-        Err(e) => on(Event::Failed(e.failure())),
+    match result {
+        Ok(End::Installed) => on(Event::Finished),
+        // the install that took its place owns the screen now
+        Ok(End::GaveWay) => {}
+        Err(ref e) => on(Event::Failed(e.failure())),
     }
-    result
+    result.map(|_| ())
+}
+
+/// How a run that did not fail ended.
+enum End {
+    Installed,
+    /// It was waiting for the user's go-ahead and another install was asked
+    /// for. Nothing had been started, so it stopped without a word.
+    GaveWay,
+}
+
+/// An install is running. If all it is doing is waiting for the user's
+/// go-ahead, the screen that could give it may be gone (the window was
+/// reloaded), so it is told to give way. True if the session is now ours.
+async fn take_over(session: &Session) -> bool {
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until {
+        if !session.parked.load(Ordering::SeqCst) {
+            return false;
+        }
+        session.give_way.notify_waiters();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        if !session.running.swap(true, Ordering::SeqCst) {
+            return true;
+        }
+    }
+    false
 }
 
 async fn run(
@@ -264,7 +297,7 @@ async fn run(
     flasher: &dyn Flasher,
     kit: &KitSource,
     on: &(dyn Fn(Event) + Sync),
-) -> Result<(), Error> {
+) -> Result<End, Error> {
     let dirs = &opts.dirs;
     // A logo that can't be used should say so now, not after the build.
     if let Some(logo) = &opts.logo {
@@ -339,10 +372,20 @@ async fn run(
     // before the screens are told, so their answer can't slip past.
     {
         let go = session.ready.notified();
-        tokio::pin!(go);
+        let give_way = session.give_way.notified();
+        tokio::pin!(go, give_way);
         go.as_mut().enable();
+        give_way.as_mut().enable();
+        session.parked.store(true, Ordering::SeqCst);
         on(Event::Ready);
-        go.await;
+        let gave_way = tokio::select! {
+            _ = go => false,
+            _ = give_way => true,
+        };
+        session.parked.store(false, Ordering::SeqCst);
+        if gave_way {
+            return Ok(End::GaveWay);
+        }
     }
 
     on(Event::Started(Step::Connect));
@@ -371,7 +414,7 @@ async fn run(
         on(Event::Started(Step::Flash));
     }
     on(Event::Done(Step::Flash));
-    Ok(())
+    Ok(End::Installed)
 }
 
 /// One install at a time on this computer. A second copy of the app shares

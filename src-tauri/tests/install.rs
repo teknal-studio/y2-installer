@@ -549,6 +549,35 @@ async fn a_go_ahead_with_nothing_waiting_is_not_saved_up() {
     assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
 }
 
+/// The window can be reloaded while an install waits for the go-ahead; the
+/// screen that asked is gone and nobody can answer. A new install then takes
+/// its place, quietly, instead of being refused for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_install_replaces_one_waiting_for_the_go_ahead() {
+    let w = Arc::new(World::new());
+    w.hold_at_ready.store(true, Ordering::SeqCst);
+    let flasher = Arc::new(w.recorder(good_run()));
+    let first = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    w.until(&Event::Ready).await;
+
+    // the new screen's install: this one is answered
+    w.hold_at_ready.store(false, Ordering::SeqCst);
+    w.run(w.options(), &flasher).await.unwrap();
+    first.await.unwrap().unwrap();
+
+    let events = w.events();
+    assert!(!events.iter().any(|e| matches!(e, Event::Failed(_))), "{:?}", w.marks());
+    assert_eq!(events.iter().filter(|e| **e == Event::Finished).count(), 1);
+    assert_eq!(events.iter().filter(|e| **e == Event::Ready).count(), 2);
+    assert_eq!(flasher.flashes.lock().unwrap().len(), 1, "the one that gave way flashed nothing");
+    assert!(w.session.can_quit());
+    // and the session is free again
+    w.run(w.options(), &flasher).await.unwrap();
+}
+
 /// Once the player has been found, a failure may have left it half written.
 /// The user is told so, and how to get it connected again.
 #[tokio::test(flavor = "multi_thread")]

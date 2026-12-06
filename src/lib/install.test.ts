@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 
 import type { Failure, InstallEvent } from "./api";
@@ -336,6 +336,33 @@ describe("getting the Y2 ready", () => {
     expect(screen.getByText(LOOKING)).toBeInTheDocument();
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(picture()).toBe("cable");
+  });
+
+  // The two buttons sit in the same place, so the second click of a double
+  // click on the first lands on the second.
+  test("a_double_click_on_the_first_button_does_not_skip_the_power_step", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    await fireEvent.click(button(IS_OFF), { detail: 2 });
+    expect(playerReady).not.toHaveBeenCalled();
+    expect(heading(POWER)).toBeInTheDocument();
+    // a click of its own counts
+    await fireEvent.click(button(IS_OFF), { detail: 1 });
+    expect(playerReady).toHaveBeenCalledOnce();
+    expect(heading(CABLE)).toBeInTheDocument();
+  });
+
+  // The install waits on these steps, so a screen reader has to be told.
+  test("each_step_takes_the_focus_and_waiting_is_a_status", async () => {
+    const user = userEvent.setup();
+    await ready();
+    expect(heading(CARD)).toHaveFocus();
+    await user.click(button(NO_CARD));
+    await waitFor(() => expect(heading(POWER)).toHaveFocus());
+    await user.click(button(IS_OFF));
+    await waitFor(() => expect(heading(CABLE)).toHaveFocus());
+    expect(screen.getByRole("status")).toHaveTextContent(LOOKING);
   });
 
   test("the_list_comes_back_when_the_y2_is_found", async () => {
