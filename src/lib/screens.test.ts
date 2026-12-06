@@ -248,8 +248,8 @@ describe("the logo step", () => {
 });
 
 describe("the drawn Y2", () => {
-  const parts = ["y2-card", "y2-power", "y2-cable"];
-  const draw = (show?: "logo" | "card" | "power" | "cable") =>
+  const parts = ["y2-card", "y2-power", "y2-cable", "y2-pin"];
+  const draw = (show?: "logo" | "card" | "power" | "cable" | "pin") =>
     render(Y2, { logo: MINE, alt: "Your logo", show });
   const drawn = () => parts.filter((part) => screen.queryByTestId(part));
 
@@ -277,5 +277,16 @@ describe("the drawn Y2", () => {
     expect(drawn()).toEqual(["y2-cable"]);
     expect(screen.queryByTestId("y2-logo")).toBeNull();
     expect(screen.queryByText("Powering off")).toBeNull();
+  });
+
+  test("cable_has_the_y2_ask_to_be_plugged_in", () => {
+    draw("cable");
+    expect(screen.getByText("PLUG ME IN, BABE")).toBeInTheDocument();
+  });
+
+  test("pin_shows_the_paperclip_and_keeps_the_logo", () => {
+    draw("pin");
+    expect(drawn()).toEqual(["y2-pin"]);
+    expect(onTheY2().src).toBe(MINE);
   });
 });

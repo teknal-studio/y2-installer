@@ -67,6 +67,8 @@ export const prepare = {
   cable: {
     title: "Connect the device with a USB-C cable",
     note: "Waiting for your Y2…",
+    /** what the drawn Y2's screen says while it waits for the cable */
+    onScreen: "PLUG ME IN, BABE",
   },
 } as const;
 

@@ -7,7 +7,7 @@
   let { preview }: { preview: string | null } = $props();
 </script>
 
-<Frame logo={preview ?? undefined} logoAlt={preview ? logoStep.yourLogoAlt : undefined}>
+<Frame logo={preview ?? undefined} logoAlt={preview ? logoStep.yourLogoAlt : undefined} show="pin">
   <section>
     <h2>{done.title}</h2>
     <ol>

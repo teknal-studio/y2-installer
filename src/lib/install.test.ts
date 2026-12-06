@@ -444,4 +444,10 @@ describe("the done screen", () => {
     ]);
     expect((screen.getByTestId("y2-logo") as HTMLImageElement).alt).toBe("TEKNAL STUDIO");
   });
+
+  test("shows_the_paperclip_going_into_the_pinhole", () => {
+    render(Done, { preview: null });
+    expect(screen.getByTestId("y2").dataset.show).toBe("pin");
+    expect(screen.getByTestId("y2-pin")).toBeInTheDocument();
+  });
 });

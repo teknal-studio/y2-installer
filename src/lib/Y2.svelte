@@ -1,8 +1,9 @@
 <script lang="ts">
   // The drawn Y2, with the boot logo turning on its screen the way it will
   // on the real one: once about its upright axis every two seconds. It can
-  // also show how to get the real one ready: the card coming out of its left
-  // side, the button that turns it off, the cable going in underneath.
+  // also show how to handle the real one: the card coming out of its left
+  // side, the button that turns it off, the cable going in underneath, and
+  // the paperclip that restarts it.
   import { prepare } from "./copy";
 
   let {
@@ -14,13 +15,26 @@
     logo: string;
     alt: string;
     dropping?: boolean;
-    show?: "logo" | "card" | "power" | "cable";
+    show?: "logo" | "card" | "power" | "cable" | "pin";
   } = $props();
 </script>
 
 <div class="around" data-testid="y2" data-show={show}>
   {#if show === "card"}
-    <span class="card" data-testid="y2-card" aria-hidden="true"></span>
+    <!-- a microSD card on its side: the ridge end stays out, the gold
+         contacts go in first -->
+    <svg class="card" data-testid="y2-card" aria-hidden="true" viewBox="0 0 54 40">
+      <path
+        class="body"
+        d="M3 1 H51 Q53 1 53 3 V32 Q53 34 51 34 H41 L38 30 H34 L31 39 H3 Q1 39 1 37 V3 Q1 1 3 1 Z"
+      />
+      <path class="ridge" d="M5 5 V35" />
+      {#each [5, 9, 13, 17, 21, 25, 29] as y (y)}
+        <rect class="contact" x="43" {y} width="8" height="2.6" rx="0.6" />
+      {/each}
+      <text x="9" y="17">micro</text>
+      <text class="big" x="9" y="30">SD</text>
+    </svg>
   {:else if show === "power"}
     <span class="key upper" aria-hidden="true"></span>
     <span class="key lower" data-testid="y2-power" aria-hidden="true"></span>
@@ -31,14 +45,34 @@
       <span class="grip"></span>
       <span class="cord"></span>
     </span>
+  {:else if show === "pin"}
+    <!-- a paperclip with one end bent straight -->
+    <svg class="pin" data-testid="y2-pin" aria-hidden="true" viewBox="0 0 26 78">
+      <path d="M4 1 V62 a8 8 0 0 0 16 0 V30 a5.5 5.5 0 0 0 -11 0 V56" />
+    </svg>
+  {/if}
+
+  {#if show === "cable" || show === "pin"}
+    <!-- the underside, as if the Y2 were tipped back: speaker, USB-C,
+         the reset pinhole, headphones -->
+    <span class="under" aria-hidden="true">
+      {#each [0, 1, 2, 3, 4, 5] as n (n)}
+        <i class="hole" style:left="{42 + n * 12}px"></i>
+      {/each}
+      <i class="usb"></i>
+      <i class="pinhole" class:wanted={show === "pin"}></i>
+      <i class="jack"></i>
+    </span>
   {/if}
 
   <div class="y2">
     <div class="screen" class:dropping>
-      {#if show === "logo" || show === "card"}
+      {#if show === "logo" || show === "card" || show === "pin"}
         <img class="logo" data-testid="y2-logo" src={logo} {alt} draggable="false" />
       {:else if show === "power"}
         <span class="said" aria-hidden="true">{prepare.power.onScreen}</span>
+      {:else if show === "cable"}
+        <span class="asks" aria-hidden="true">{prepare.cable.onScreen}</span>
       {/if}
     </div>
     <div class="wheel" aria-hidden="true">
@@ -49,8 +83,6 @@
     </div>
     {#if show === "card"}
       <span class="slot" aria-hidden="true"></span>
-    {:else if show === "cable"}
-      <span class="port" aria-hidden="true"></span>
     {/if}
   </div>
 </div>
@@ -158,59 +190,82 @@
 
   /* ---- taking the card out: pushed in, it clicks, it springs out ---- */
 
-  .slot,
-  .port {
+  .slot {
     position: absolute;
     background: #101014;
-  }
-
-  .slot {
     left: 0;
-    top: 248px;
+    top: 244px;
     width: 3px;
-    height: 40px;
+    height: 46px;
     border-radius: 0 2px 2px 0;
   }
 
   .card {
     position: absolute;
     left: -3px;
-    top: 251px;
-    width: 46px;
-    height: 34px;
-    background: #3a3a4c;
-    border: 1.5px solid var(--aqua);
-    border-radius: 3px;
-    /* the lip a fingernail catches, on the end that stays outside */
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 9px 100%, 9px 78%, 0 78%);
-    animation: card-out 3.2s infinite;
+    top: 247px;
+    width: 54px;
+    height: 40px;
+    animation: card-out 4s infinite;
   }
 
+  .card .body {
+    fill: #1b1b24;
+    stroke: var(--aqua);
+    stroke-width: 1.5;
+  }
+
+  .card .ridge {
+    stroke: #77778c;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .card .contact {
+    fill: #d9b44a;
+  }
+
+  .card text {
+    font-family: var(--body);
+    font-size: 8px;
+    fill: #f4f4f8;
+  }
+
+  .card .big {
+    font-family: var(--head);
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  /* pushed in, it clicks and springs out; then it is taken out whole */
   @keyframes card-out {
     0% {
       transform: translateX(0);
       opacity: 0;
     }
-    8%,
-    22% {
+    6%,
+    18% {
       transform: translateX(0);
       opacity: 1;
       animation-timing-function: ease-in;
     }
-    30%,
-    38% {
+    25%,
+    31% {
       transform: translateX(5px);
       animation-timing-function: cubic-bezier(0.2, 1.4, 0.4, 1);
     }
-    52%,
-    78% {
-      transform: translateX(-26px);
-      opacity: 1;
-      animation-timing-function: ease-in;
+    42%,
+    54% {
+      transform: translateX(-22px);
+      animation-timing-function: ease-in-out;
     }
-    92%,
+    68%,
+    90% {
+      transform: translateX(-58px);
+      opacity: 1;
+    }
     100% {
-      transform: translateX(-54px);
+      transform: translateX(-58px);
       opacity: 0;
     }
   }
@@ -298,19 +353,73 @@
 
   /* ---- plugging it in: the cable comes up into the bottom ---- */
 
-  .port {
-    left: 50%;
-    bottom: 0;
-    width: 30px;
+  .under {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% - 26px);
+    height: 48px;
+    border: 1px solid #8e8e88;
+    border-radius: 0 0 24px 24px;
+    background: #b2b2ac;
+  }
+
+  .under i {
+    position: absolute;
+    background: #101014;
+  }
+
+  .hole {
+    bottom: 8px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+
+  .usb {
+    left: 134px;
+    bottom: 6px;
+    width: 32px;
+    height: 9px;
+    border-radius: 4.5px;
+  }
+
+  .pinhole {
+    left: 201px;
+    bottom: 9px;
+    width: 4px;
     height: 4px;
-    margin-left: -15px;
-    border-radius: 2px 2px 0 0;
+    border-radius: 50%;
+  }
+
+  /* the one to press */
+  .pinhole.wanted {
+    outline: 1.5px solid var(--aqua);
+    outline-offset: 4px;
+  }
+
+  .jack {
+    left: 234px;
+    bottom: 3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid #77778c;
+  }
+
+  .asks {
+    font-family: var(--head);
+    font-weight: 600;
+    font-size: 19px;
+    letter-spacing: 0.04em;
+    color: #f4f4f8;
   }
 
   .cable {
     position: absolute;
+    z-index: 2;
     left: 50%;
-    top: calc(100% - 12px);
+    top: calc(100% + 5px);
     width: 36px;
     margin-left: -18px;
     display: flex;
@@ -367,17 +476,62 @@
     }
   }
 
-  /* Still pictures: the card half out, the button marked, the cable in. */
+  /* ---- restarting it: the paperclip goes into the pinhole, once ---- */
+
+  .pin {
+    position: absolute;
+    z-index: 2;
+    left: 199px;
+    top: calc(100% + 11px);
+    width: 26px;
+    height: 78px;
+    fill: none;
+    stroke: #f4f4f8;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    animation: poke 3.6s infinite;
+  }
+
+  @keyframes poke {
+    0% {
+      transform: translateY(26px);
+      opacity: 0;
+    }
+    10%,
+    22% {
+      transform: translateY(26px);
+      opacity: 1;
+      animation-timing-function: ease-in-out;
+    }
+    40%,
+    52% {
+      transform: translateY(0);
+      animation-timing-function: ease-in-out;
+    }
+    70%,
+    88% {
+      transform: translateY(26px);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(26px);
+      opacity: 0;
+    }
+  }
+
+  /* Still pictures: the card half out, the button marked, the cable in,
+     the paperclip in. */
   @media (prefers-reduced-motion: reduce) {
     .card {
       animation: none;
-      transform: translateX(-16px);
+      transform: translateX(-22px);
     }
 
     .lower,
     .here,
     .said,
-    .cable {
+    .cable,
+    .pin {
       animation: none;
     }
   }

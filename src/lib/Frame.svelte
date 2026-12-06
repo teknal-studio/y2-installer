@@ -20,7 +20,7 @@
     logoAlt?: string;
     dropping?: boolean;
     /** What the drawn Y2 is showing the user how to do, if anything. */
-    show?: "logo" | "card" | "power" | "cable";
+    show?: "logo" | "card" | "power" | "cable" | "pin";
     caption?: Snippet;
     children?: Snippet;
     foot?: Snippet;
