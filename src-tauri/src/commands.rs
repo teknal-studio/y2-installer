@@ -134,6 +134,13 @@ pub fn quit_busy(session: State<'_, Arc<Session>>) {
     session.quit_busy();
 }
 
+/// The user took the card out and turned the player off, after a `ready`
+/// event.
+#[tauri::command]
+pub fn player_ready(session: State<'_, Arc<Session>>) {
+    session.player_ready();
+}
+
 /// False while the player is being written.
 #[tauri::command]
 pub fn can_quit(session: State<'_, Arc<Session>>) -> bool {

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -142,6 +143,8 @@ struct World {
     dir: tempfile::TempDir,
     session: Arc<Session>,
     events: Arc<Mutex<Vec<Event>>>,
+    /// leave `Event::Ready` unanswered: the test gives the go-ahead itself
+    hold_at_ready: Arc<AtomicBool>,
     manifest: Value,
     /// the ROM the release should produce
     rom: HashMap<String, Vec<u8>>,
@@ -205,6 +208,7 @@ impl World {
             dir,
             session: Arc::new(Session::new()),
             events: Arc::default(),
+            hold_at_ready: Arc::default(),
             manifest,
             rom: HashMap::from([
                 ("scatter.txt".to_string(), SCATTER.to_vec()),
@@ -253,10 +257,33 @@ impl World {
         }
     }
 
+    /// Keeps every event, and answers `Ready` the way a user who has done
+    /// both steps would, unless the test holds it.
+    fn report(&self) -> impl Fn(Event) + Sync {
+        let (events, session, hold) =
+            (self.events.clone(), self.session.clone(), self.hold_at_ready.clone());
+        move |e| {
+            let ready = e == Event::Ready;
+            events.lock().unwrap().push(e);
+            if ready && !hold.load(Ordering::SeqCst) {
+                session.player_ready();
+            }
+        }
+    }
+
     async fn run(&self, opts: Options, flasher: &Recorder) -> Result<(), Error> {
-        let events = self.events.clone();
-        install(&self.session, opts, flasher, self.release(), &move |e| events.lock().unwrap().push(e))
-            .await
+        install(&self.session, opts, flasher, self.release(), &self.report()).await
+    }
+
+    /// Wait (up to 5 s) for an event to have been sent.
+    async fn until(&self, event: &Event) {
+        for _ in 0..500 {
+            if self.events().contains(event) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("never sent {event:?}; got {:?}", self.marks());
     }
 
     fn events(&self) -> Vec<Event> {
@@ -376,6 +403,7 @@ async fn events_come_in_step_order() {
             Done(Step::Firmware),
             Started(Step::Build),
             Done(Step::Build),
+            Ready,
             Started(Step::Connect),
             Done(Step::Connect),
             Started(Step::Flash),
@@ -452,6 +480,72 @@ async fn busy_programs_pause_until_quit() {
     w.session.quit_busy();
     task.await.unwrap().unwrap();
     assert_eq!(*flasher.quits.lock().unwrap(), 1);
+    assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
+}
+
+/// The user is shown how to get the player ready, a step at a time. Until
+/// they say it is off, no flasher runs: one that is waiting would write a
+/// player that was plugged in early.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_flasher_is_not_started_until_the_player_is_said_to_be_ready() {
+    let w = Arc::new(World::new());
+    w.hold_at_ready.store(true, Ordering::SeqCst);
+    let flasher = Arc::new(w.recorder(good_run()));
+    let task = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    w.until(&Event::Ready).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(flasher.flashes.lock().unwrap().is_empty(), "flashed before the go-ahead");
+    assert!(!w.events().contains(&Event::Started(Step::Connect)));
+    // nothing is being written, so the app can simply be quit
+    assert!(w.session.can_quit());
+    assert!(!w.session.stop_waiting_flasher());
+    // and the files to flash are already there, whole
+    for (name, data) in &w.rom {
+        assert_eq!(&fs::read(w.dirs().work.join("flash").join(name)).unwrap(), data, "{name}");
+    }
+
+    w.session.player_ready();
+    task.await.unwrap().unwrap();
+    assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
+    assert_eq!(w.events().last(), Some(&Event::Finished));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ready_comes_after_the_logo_and_before_connect() {
+    for logo in [false, true] {
+        let w = World::new();
+        let flasher = w.recorder(good_run());
+        let opts = Options { logo: logo.then(|| w.logo()), ..w.options() };
+        w.run(opts, &flasher).await.unwrap();
+        let marks = w.marks();
+        let at = |e: Event| marks.iter().position(|m| *m == e).unwrap();
+        let before = if logo { Event::Done(Step::Logo) } else { Event::Done(Step::Build) };
+        assert!(at(before) < at(Event::Ready), "{marks:?}");
+        assert!(at(Event::Ready) < at(Event::Started(Step::Connect)), "{marks:?}");
+    }
+}
+
+/// A go-ahead nobody is waiting for (a second click, or one left from an
+/// install that failed) must not let the next install skip its wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_go_ahead_with_nothing_waiting_is_not_saved_up() {
+    let w = Arc::new(World::new());
+    w.session.player_ready();
+    w.session.player_ready();
+    w.hold_at_ready.store(true, Ordering::SeqCst);
+    let flasher = Arc::new(w.recorder(good_run()));
+    let task = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move { w.run(w.options(), &flasher).await }
+    });
+    w.until(&Event::Ready).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(flasher.flashes.lock().unwrap().is_empty(), "an old go-ahead was used");
+    w.session.player_ready();
+    task.await.unwrap().unwrap();
     assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
 }
 
@@ -637,11 +731,8 @@ async fn nothing_is_flashed_when_assembly_fails() {
 async fn a_kit_folder_is_used_instead_of_the_release() {
     let w = World::new();
     let flasher = w.recorder(good_run());
-    let events = w.events.clone();
     let kit = KitSource::Folder(w.dir.path().to_path_buf());
-    install(&w.session, w.options(), &flasher, kit, &move |e| events.lock().unwrap().push(e))
-        .await
-        .unwrap();
+    install(&w.session, w.options(), &flasher, kit, &w.report()).await.unwrap();
     assert!(w.server.requests().is_empty());
     assert_eq!(flasher.flashes.lock().unwrap()[0].1, w.rom);
 }
@@ -802,6 +893,7 @@ fn events_reach_the_screens_in_the_shape_they_expect() {
         wire(Event::Busy(vec![BusyProgram { name: "rekordbox".into(), pid: 7 }])),
         json!({"type": "busy", "data": [{"name": "rekordbox", "pid": 7}]})
     );
+    assert_eq!(wire(Event::Ready), json!({"type": "ready"}));
     assert_eq!(wire(Event::Finished), json!({"type": "finished"}));
     assert_eq!(
         wire(Event::Failed(Error::NoFlasher.failure())),
@@ -831,9 +923,13 @@ async fn the_real_kit_and_flasher_by_hand() {
 
     let flasher =
         MacFlasher::locate(&Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries")).unwrap();
-    let session = Session::new();
+    let session = Arc::new(Session::new());
     let started = std::time::Instant::now();
+    let go = session.clone();
     let report = move |e: Event| {
+        if e == Event::Ready {
+            go.player_ready();
+        }
         if !matches!(e, Event::Progress(_, p) if p % 25 != 0) {
             println!("{:>6.1?}  {e:?}", started.elapsed());
         }

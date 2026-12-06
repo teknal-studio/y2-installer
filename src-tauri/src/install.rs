@@ -46,6 +46,10 @@ pub enum Event {
     /// These are running and can keep the Mac from seeing the player. The
     /// install waits here for `Session::quit_busy`.
     Busy(Vec<BusyProgram>),
+    /// The files are ready and nothing is running yet. The install waits
+    /// here for `Session::player_ready`: the user is taking the card out and
+    /// turning the player off.
+    Ready,
     Finished,
     Failed(Failure),
 }
@@ -130,6 +134,8 @@ pub struct Session {
     running: AtomicBool,
     flashing: AtomicBool,
     go: Notify,
+    /// The user's word that the player is ready to be plugged in.
+    ready: Notify,
     /// How to stop the flasher, while one runs.
     flasher: std::sync::Mutex<Option<crate::flasher::Stopper>>,
 }
@@ -162,6 +168,13 @@ impl Session {
     /// The user said to quit the programs named in `Event::Busy` and go on.
     pub fn quit_busy(&self) {
         self.go.notify_one();
+    }
+
+    /// The user said the card is out and the player is off: start looking
+    /// for it. Only an install that is waiting at `Event::Ready` hears this;
+    /// said at any other time it is lost, never saved for the next install.
+    pub fn player_ready(&self) {
+        self.ready.notify_waiters();
     }
 }
 
@@ -319,6 +332,17 @@ async fn run(
         on(Event::Started(Step::Logo));
         block_in_place(|| splash::apply(logo, &rom.join("logo.bin"), &flash_dir, &m))?;
         on(Event::Done(Step::Logo));
+    }
+
+    // No flasher until the user says the player is off: one that is waiting
+    // would write a player that was plugged in early. Listening starts
+    // before the screens are told, so their answer can't slip past.
+    {
+        let go = session.ready.notified();
+        tokio::pin!(go);
+        go.as_mut().enable();
+        on(Event::Ready);
+        go.await;
     }
 
     on(Event::Started(Step::Connect));
