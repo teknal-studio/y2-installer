@@ -1,6 +1,6 @@
 [package]
 name = "y2-updater"
-version = "0.1.0"
+version = "1.0.0"
 description = "TEKNAL STUDIO Y2 Updater"
 authors = ["TEKNAL STUDIO"]
 license = "GPL-3.0-or-later"
