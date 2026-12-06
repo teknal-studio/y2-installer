@@ -101,10 +101,26 @@
       {/if}
     </div>
     <div class="wheel" aria-hidden="true">
-      <span class="t">↩ / ▦</span>
-      <span class="l">|◂◂</span>
-      <span class="r">▸▸|</span>
-      <span class="b">▸II / ■</span>
+      <!-- the four marks printed on the wheel, sized as on a Y2 -->
+      <svg class="mark t" viewBox="0 0 36 14">
+        <path class="line" d="M3 3.7H9.4a3.6 3.6 0 0 1 0 7.2H2" />
+        <path d="M4.2.6v6.2L0 3.7z" />
+        <path class="line" d="M17.2.4 13.6 13.6" />
+        <rect class="line" x="20.8" y="1" width="5" height="5" rx="1" />
+        <rect class="line" x="20.8" y="8" width="5" height="5" rx="1" />
+        <rect class="line" x="28" y="8" width="5" height="5" rx="1" />
+        <path class="line" d="M30.5.2 33.8 3.5 30.5 6.8 27.2 3.5z" />
+      </svg>
+      <svg class="mark l" viewBox="0 0 22 14">
+        <path d="M0 0h2.6v14H0zM12.2 0v14L3.6 7zM21.6 0v14L13 7z" />
+      </svg>
+      <svg class="mark r" viewBox="0 0 22 14">
+        <path d="M19.4 0H22v14h-2.6zM9.8 0v14L18.4 7zM.4 0v14L9 7z" />
+      </svg>
+      <svg class="mark b" viewBox="0 0 36 14">
+        <path d="M0 1v12l8.4-6zM10.4 1H13v12h-2.6zM15 1h2.6v12H15zM25.4 2h10v10h-10z" />
+        <path class="line" d="M23 .4 19.4 13.6" />
+      </svg>
       {#if show === "wheel"}
         <span class="orbit"><span class="thumb" data-testid="y2-thumb"></span></span>
       {:else if show === "hold"}
@@ -197,28 +213,48 @@
     color: #8a8a86;
   }
 
+  /* each mark sits in the middle of the wheel's ring */
+  .mark {
+    position: absolute;
+    height: 15px;
+    fill: #6a6a66;
+  }
+
+  .mark .line {
+    fill: none;
+    stroke: #6a6a66;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+
+  .t,
+  .b {
+    left: 50%;
+    width: 38px;
+    margin-left: -19px;
+  }
+
   .t {
-    top: 12px;
-    left: 0;
-    right: 0;
-    text-align: center;
+    top: 21px;
   }
 
   .b {
-    bottom: 12px;
-    left: 0;
-    right: 0;
-    text-align: center;
+    bottom: 21px;
+  }
+
+  .l,
+  .r {
+    top: 50%;
+    width: 23px;
+    margin-top: -7.5px;
   }
 
   .l {
-    left: 14px;
-    top: 80px;
+    left: 17px;
   }
 
   .r {
-    right: 14px;
-    top: 80px;
+    right: 17px;
   }
 
   /* ---- taking the card out: pushed in, it clicks, it springs out ---- */
@@ -723,7 +759,7 @@
      second going out from it, and a tag that says to keep it there */
   .wheel .press {
     left: 50%;
-    top: 7px;
+    top: 16px;
     width: 24px;
     height: 24px;
     margin-left: -12px;
@@ -746,8 +782,8 @@
   }
 
   .wheel .hint {
-    left: calc(50% + 22px);
-    top: 10px;
+    left: calc(50% + 24px);
+    top: 20px;
     padding: 2px 6px;
     border-radius: 4px;
     background: #101014;
