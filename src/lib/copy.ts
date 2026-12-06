@@ -47,7 +47,6 @@ export const logoStep = {
   usingYours: "Using your logo.",
   useOurs: "Use the TEKNAL STUDIO logo",
   checking: "Checking your image…",
-  warning: "Installing erases everything stored on the Y2 itself.",
   button: "Install on my Y2",
   yourLogoAlt: "Your logo",
 } as const;

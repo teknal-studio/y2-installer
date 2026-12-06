@@ -113,12 +113,10 @@ describe("the logo step", () => {
   const install = () => screen.getByRole("button", { name: "Install on my Y2" });
   const choose = () => screen.getByRole("button", { name: "choose a file" });
 
-  test("starts_with_our_logo_and_the_warning", () => {
+  test("starts_with_our_logo_and_no_erase_warning", () => {
     render(LogoStep, { onInstall: vi.fn() });
     expect(onTheY2().alt).toBe("TEKNAL STUDIO");
-    expect(
-      screen.getByText("Installing erases everything stored on the Y2 itself."),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/erases/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Use the TEKNAL STUDIO logo" })).toBeNull();
   });
 
