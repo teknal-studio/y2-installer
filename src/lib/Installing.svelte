@@ -1,12 +1,15 @@
 <script lang="ts">
   // Screen 3: the install, a line at a time, and everything that can
-  // interrupt it. Starts the install as soon as it is shown.
+  // interrupt it. Starts the install as soon as it is shown. Between
+  // building the ROM and writing it, the lines give way to three steps that
+  // get the Y2 ready, one at a time.
   import { onMount } from "svelte";
 
   import {
     install,
     onInstallEvent,
     onQuitAsked,
+    playerReady,
     quitAnyway,
     quitBusy,
     type BusyProgram,
@@ -14,7 +17,7 @@
     type InstallEvent,
     type Step,
   } from "./api";
-  import { installing, logoStep, quitGuard } from "./copy";
+  import { installing, logoStep, prepare, quitGuard } from "./copy";
   import Dialog from "./Dialog.svelte";
   import Done from "./Done.svelte";
   import FailureNote from "./Failure.svelte";
@@ -32,7 +35,9 @@
 
   type LineState = "waiting" | "running" | "done";
 
-  const all: Step[] = ["firmware", "build", "logo", "connect", "flash"];
+  /** A line on the screen. Connecting has the three steps in its place. */
+  type Line = Exclude<Step, "connect">;
+  const all: Line[] = ["firmware", "build", "logo", "flash"];
   const steps = $derived(all.filter((step) => step !== "logo" || logo !== null));
   /** Lines whose progress is worth drawing. Building sits at 0, then jumps. */
   const measured: Step[] = ["firmware", "flash"];
@@ -51,17 +56,25 @@
   let failure: Failure | null = $state(null);
   let finished = $state(false);
   let quitAsked = $state(false);
+  /** Which step of getting the Y2 ready is showing, if one is. */
+  let preparing: "card" | "power" | "cable" | null = $state(null);
 
   function fail(why: unknown) {
     const told = why as Partial<Failure> | null;
     failure = typeof told?.title === "string" ? (told as Failure) : installing.broken;
     busy = null;
+    preparing = null;
   }
 
   function hear(event: InstallEvent) {
     switch (event.type) {
       case "started":
         states[event.data] = "running";
+        // the Y2 was found: back to the lines
+        if (event.data === "flash") preparing = null;
+        break;
+      case "ready":
+        preparing = "card";
         break;
       case "progress":
         percent[event.data[0]] = event.data[1];
@@ -74,6 +87,7 @@
         break;
       case "finished":
         finished = true;
+        preparing = null;
         break;
       case "failed":
         fail(event.data);
@@ -86,8 +100,17 @@
     percent = {};
     busy = null;
     failure = null;
+    preparing = null;
     // how it goes arrives as events; a refusal may arrive only here
     install(logo).catch(fail);
+  }
+
+  /** The Y2 is off: the app may start looking for it. */
+  function isOff() {
+    // said once: the button goes with the step
+    if (preparing !== "power") return;
+    preparing = "cable";
+    playerReady();
   }
 
   function quitThem() {
@@ -117,9 +140,23 @@
 {#if finished}
   <Done {preview} />
 {:else}
-  <Frame logo={preview ?? undefined} logoAlt={preview ? logoStep.yourLogoAlt : undefined}>
+  <Frame
+    logo={preview ?? undefined}
+    logoAlt={preview ? logoStep.yourLogoAlt : undefined}
+    show={preparing ?? "logo"}
+  >
     {#if failure}
       <FailureNote {failure} />
+    {:else if preparing}
+      {@const step = prepare[preparing]}
+      <section class="step">
+        <h2>{step.title}</h2>
+        {#if preparing === "cable"}
+          <p class="looking"><span class="mark" aria-hidden="true"></span>{prepare.cable.note}</p>
+        {:else if "note" in step}
+          <p>{step.note}</p>
+        {/if}
+      </section>
     {:else}
       <ol>
         {#each steps as step (step)}
@@ -150,8 +187,14 @@
     {/if}
 
     {#snippet foot()}
-      {#if failure?.can_retry}
-        <button class="btn" onclick={run}>{installing.retry}</button>
+      {#if failure}
+        {#if failure.can_retry}
+          <button class="btn" onclick={run}>{installing.retry}</button>
+        {/if}
+      {:else if preparing === "card"}
+        <button class="btn" onclick={() => (preparing = "power")}>{prepare.card.button}</button>
+      {:else if preparing === "power"}
+        <button class="btn" onclick={isOff}>{prepare.power.button}</button>
       {/if}
     {/snippet}
   </Frame>
@@ -216,7 +259,8 @@
   }
 
   /* working on it: a ring with one aqua quarter, going round */
-  li[data-state="running"] .mark {
+  li[data-state="running"] .mark,
+  .looking .mark {
     border-color: var(--line);
     border-top-color: var(--aqua);
     animation: round 0.9s linear infinite;
@@ -237,9 +281,41 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    li[data-state="running"] .mark {
+    li[data-state="running"] .mark,
+    .looking .mark {
       animation: none;
     }
+  }
+
+  /* one thing to do, with the whole side to itself */
+  .step {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+  }
+
+  .step h2 {
+    font-family: var(--head);
+    font-weight: 500;
+    font-size: 24px;
+    line-height: 1.2;
+    margin: 0 0 12px;
+  }
+
+  .step p {
+    margin: 0;
+    color: var(--quiet);
+    max-width: 38ch;
+  }
+
+  .looking {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .looking .mark {
+    flex: none;
+    margin: 0;
   }
 
   .bar {

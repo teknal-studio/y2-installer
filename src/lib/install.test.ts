@@ -8,6 +8,7 @@ vi.mock("./api", () => ({
   install: vi.fn(),
   onInstallEvent: vi.fn(),
   quitBusy: vi.fn(),
+  playerReady: vi.fn(),
   onQuitAsked: vi.fn(),
   quitAnyway: vi.fn(),
 }));
@@ -19,6 +20,7 @@ import Installing from "./Installing.svelte";
 const install = vi.mocked(api.install);
 const onInstallEvent = vi.mocked(api.onInstallEvent);
 const quitBusy = vi.mocked(api.quitBusy);
+const playerReady = vi.mocked(api.playerReady);
 const onQuitAsked = vi.mocked(api.onQuitAsked);
 const quitAnyway = vi.mocked(api.quitAnyway);
 
@@ -27,7 +29,14 @@ const MINE = "data:image/png;base64,MINE";
 const FIRMWARE = "Getting the firmware";
 const BUILD = "Building your ROM";
 const LOGO = "Adding your logo";
-const CONNECT = "Take the card out, turn the Y2 off, then plug it in";
+
+const CARD = "Remove the microSD card if one is inserted";
+const NO_CARD = "My device does not have an SD card in it";
+const POWER = "Make sure the device is turned off";
+const HOLD = 'Hold the small bottom button on the right side until it says "Powering off".';
+const IS_OFF = "My device is powered off";
+const CABLE = "Connect the device with a USB-C cable";
+const LOOKING = "Waiting for your Y2…";
 const FLASH = "Installing on your Y2";
 
 const NOT_SEEN: Failure = {
@@ -61,6 +70,7 @@ beforeEach(() => {
   // an install that is still going
   install.mockReturnValue(new Promise(() => {}));
   quitBusy.mockResolvedValue();
+  playerReady.mockResolvedValue();
   quitAnyway.mockResolvedValue();
 });
 
@@ -95,7 +105,7 @@ describe("the installing screen", () => {
   test("lines_tick_off_as_events_arrive", async () => {
     await start();
     expect(install).toHaveBeenCalledExactlyOnceWith(null);
-    for (const title of [FIRMWARE, BUILD, CONNECT, FLASH]) expect(state(title)).toBe("waiting");
+    for (const title of [FIRMWARE, BUILD, FLASH]) expect(state(title)).toBe("waiting");
 
     say({ type: "started", data: "firmware" });
     await waitFor(() => expect(state(FIRMWARE)).toBe("running"));
@@ -111,12 +121,11 @@ describe("the installing screen", () => {
 
     say({ type: "done", data: "build" });
     say({ type: "started", data: "connect" });
-    await waitFor(() => expect(state(CONNECT)).toBe("running"));
     say({ type: "done", data: "connect" });
     say({ type: "started", data: "flash" });
     say({ type: "progress", data: ["flash", 12] });
     await waitFor(() => expect(bar(FLASH)).toHaveAttribute("aria-valuenow", "12"));
-    expect(state(CONNECT)).toBe("done");
+    expect(state(BUILD)).toBe("done");
     expect(state(FLASH)).toBe("running");
   });
 
@@ -139,7 +148,7 @@ describe("the installing screen", () => {
     await start("/somewhere/mine.png", MINE);
     expect(state(LOGO)).toBe("waiting");
     const order = screen.getAllByRole("listitem").map((li) => li.querySelector("b")?.textContent);
-    expect(order).toEqual([FIRMWARE, BUILD, LOGO, CONNECT, FLASH]);
+    expect(order).toEqual([FIRMWARE, BUILD, LOGO, FLASH]);
     // and the Y2 goes on showing it
     expect((screen.getByTestId("y2-logo") as HTMLImageElement).src).toBe(MINE);
   });
@@ -147,8 +156,8 @@ describe("the installing screen", () => {
   test("says_to_leave_it_plugged_in_only_while_it_is_being_written", async () => {
     await start();
     const leave = "Leave the Y2 plugged in.";
-    say({ type: "started", data: "connect" });
-    await waitFor(() => expect(state(CONNECT)).toBe("running"));
+    say({ type: "started", data: "build" });
+    await waitFor(() => expect(state(BUILD)).toBe("running"));
     expect(screen.queryByText(leave)).toBeNull();
     say({ type: "done", data: "connect" });
     say({ type: "started", data: "flash" });
@@ -188,7 +197,7 @@ describe("the installing screen", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(NOT_SEEN.title);
     expect(alert).toHaveTextContent(NOT_SEEN.body);
-    expect(screen.queryByText(CONNECT)).toBeNull();
+    expect(screen.queryByText(FIRMWARE)).toBeNull();
 
     // again, from the top, with the same logo
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -196,7 +205,7 @@ describe("the installing screen", () => {
     expect(install).toHaveBeenLastCalledWith("/somewhere/mine.png");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(state(FIRMWARE)).toBe("waiting");
-    expect(state(CONNECT)).toBe("waiting");
+    expect(state(FLASH)).toBe("waiting");
   });
 
   test("a_refused_install_shows_its_failure_even_with_no_event", async () => {
@@ -270,6 +279,131 @@ describe("the installing screen", () => {
     await waitFor(() => expect(onQuitAsked).toHaveBeenCalled());
     view.unmount();
     await waitFor(() => expect(stopped.sort()).toEqual(["install", "quit"]));
+  });
+});
+
+describe("getting the Y2 ready", () => {
+  const heading = (name: string) => screen.queryByRole("heading", { name });
+  const button = (name: string) => screen.getByRole("button", { name });
+  const picture = () => (screen.getByTestId("y2") as HTMLElement).dataset.show;
+
+  /** The ROM is built and the app waits for the user. */
+  async function ready() {
+    await start();
+    say({ type: "started", data: "firmware" });
+    say({ type: "done", data: "firmware" });
+    say({ type: "started", data: "build" });
+    say({ type: "done", data: "build" });
+    say({ type: "ready" });
+    await waitFor(() => expect(heading(CARD)).toBeInTheDocument());
+  }
+
+  test("the_list_never_has_a_connect_line", async () => {
+    await start();
+    expect(screen.queryByText(/plug it in/)).toBeNull();
+    expect(state(FLASH)).toBe("waiting");
+    expect(picture()).toBe("logo");
+  });
+
+  test("ready_shows_the_card_step_in_place_of_the_list", async () => {
+    await ready();
+    expect(button(NO_CARD)).toBeEnabled();
+    expect(screen.queryByText(FIRMWARE)).toBeNull();
+    expect(screen.queryByText(FLASH)).toBeNull();
+    expect(picture()).toBe("card");
+  });
+
+  test("the_first_button_shows_the_power_step_and_sends_nothing", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    expect(heading(POWER)).toBeInTheDocument();
+    expect(screen.getByText(HOLD)).toBeInTheDocument();
+    expect(button(IS_OFF)).toBeEnabled();
+    expect(heading(CARD)).toBeNull();
+    expect(playerReady).not.toHaveBeenCalled();
+    expect(picture()).toBe("power");
+  });
+
+  test("the_second_button_sends_the_go_ahead_once_and_shows_the_cable_step", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    // a hurried double click
+    await user.dblClick(button(IS_OFF));
+    expect(playerReady).toHaveBeenCalledOnce();
+    expect(heading(CABLE)).toBeInTheDocument();
+    expect(screen.getByText(LOOKING)).toBeInTheDocument();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(picture()).toBe("cable");
+  });
+
+  test("the_list_comes_back_when_the_y2_is_found", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    await user.click(button(IS_OFF));
+    // it was plugged in already: found at once
+    say({ type: "started", data: "connect" });
+    say({ type: "done", data: "connect" });
+    say({ type: "started", data: "flash" });
+    say({ type: "progress", data: ["flash", 40] });
+    await waitFor(() => expect(bar(FLASH)).toHaveAttribute("aria-valuenow", "40"));
+    expect(state(FLASH)).toBe("running");
+    expect(state(BUILD)).toBe("done");
+    expect(heading(CABLE)).toBeNull();
+    expect(picture()).toBe("logo");
+  });
+
+  test("the_cable_step_stays_while_the_app_looks_for_the_y2", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    await user.click(button(IS_OFF));
+    say({ type: "started", data: "connect" });
+    await Promise.resolve();
+    expect(heading(CABLE)).toBeInTheDocument();
+    expect(picture()).toBe("cable");
+  });
+
+  test("a_failure_during_the_cable_step_shows_the_failure", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    await user.click(button(IS_OFF));
+    say({ type: "started", data: "connect" });
+    say({ type: "failed", data: NOT_SEEN });
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_SEEN.title);
+    expect(heading(CABLE)).toBeNull();
+    expect(button("Try again")).toBeEnabled();
+    expect(picture()).toBe("logo");
+  });
+
+  test("try_again_goes_through_the_steps_again", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(button(NO_CARD));
+    await user.click(button(IS_OFF));
+    say({ type: "failed", data: NOT_SEEN });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    // the list first, then the steps from the first one
+    expect(state(FIRMWARE)).toBe("waiting");
+    say({ type: "ready" });
+    await waitFor(() => expect(heading(CARD)).toBeInTheDocument());
+    expect(heading(CABLE)).toBeNull();
+    expect(playerReady).toHaveBeenCalledOnce();
+  });
+
+  test("the_busy_question_can_sit_over_a_step", async () => {
+    const user = userEvent.setup();
+    await ready();
+    say({ type: "busy", data: [{ name: "rekordbox", pid: 10 }] });
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Quit them and continue" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(heading(CARD)).toBeInTheDocument();
+    expect(button(NO_CARD)).toBeEnabled();
   });
 });
 

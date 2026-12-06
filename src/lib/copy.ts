@@ -75,7 +75,6 @@ export const installing = {
     firmware: "Getting the firmware",
     build: "Building your ROM",
     logo: "Adding your logo",
-    connect: "Take the card out, turn the Y2 off, then plug it in",
     flash: "Installing on your Y2",
   },
   whileFlashing: "Leave the Y2 plugged in.",

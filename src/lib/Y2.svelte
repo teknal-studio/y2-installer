@@ -18,7 +18,7 @@
   } = $props();
 </script>
 
-<div class="around" data-show={show}>
+<div class="around" data-testid="y2" data-show={show}>
   {#if show === "card"}
     <span class="card" data-testid="y2-card" aria-hidden="true"></span>
   {:else if show === "power"}

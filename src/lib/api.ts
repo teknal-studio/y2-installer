@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 /** What the user is told when something can't be done. */
 export type Failure = { title: string; body: string; can_retry: boolean };
 
-/** The lines on the installing screen, in order. */
+/** The parts of an install, in order. All but `connect` are lines on the installing screen. */
 export type Step = "firmware" | "build" | "logo" | "connect" | "flash";
 
 /** A program that can keep the Mac from seeing the Y2. */
@@ -19,6 +19,8 @@ export type InstallEvent =
   | { type: "done"; data: Step }
   /** the install waits here for `quitBusy` */
   | { type: "busy"; data: BusyProgram[] }
+  /** the ROM is ready; the install waits here for `playerReady` */
+  | { type: "ready" }
   | { type: "finished" }
   | { type: "failed"; data: Failure };
 
@@ -49,6 +51,11 @@ export function onInstallEvent(handler: (event: InstallEvent) => void): Promise<
 /** The user agreed to quit the programs a `busy` event named. */
 export function quitBusy(): Promise<void> {
   return invoke<void>("quit_busy");
+}
+
+/** The user took the card out and turned the Y2 off, after a `ready` event. */
+export function playerReady(): Promise<void> {
+  return invoke<void>("player_ready");
 }
 
 /** The user tried to quit while the Y2 is being written. */
