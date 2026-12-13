@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{Error, Failure};
-use crate::fetch::KIT_BASE;
+use crate::fetch::{self, Release, KIT_BASE, RELEASES_API};
 use crate::flasher::{Flasher, MacFlasher};
 use crate::install::{self, Dirs, Event, KitSource, Options, Session};
 
@@ -35,12 +35,13 @@ fn flasher(app: &AppHandle) -> Result<Box<dyn Flasher>, Error> {
     Ok(Box::new(MacFlasher::locate(&resources)?))
 }
 
-fn kit() -> KitSource {
+/// The kit of the release with this tag, or of the latest.
+fn kit(tag: Option<String>) -> KitSource {
     #[cfg(debug_assertions)]
     if let Ok(dir) = std::env::var("Y2_KIT_DIR") {
         return KitSource::Folder(PathBuf::from(dir));
     }
-    KitSource::Release { base: KIT_BASE.to_string() }
+    KitSource::Release { base: KIT_BASE.to_string(), tag }
 }
 
 /// Development only, compiled out of release builds: a kit from a folder and
@@ -109,29 +110,59 @@ pub async fn check_logo(path: String) -> Result<String, Failure> {
         .map_err(|e| e.failure())
 }
 
-/// Install on the player. Progress, the end and any failure arrive as
-/// `install-event`; the returned failure is the same one, for a caller that
-/// wants it. A second install while one runs is refused without an event.
+/// What an install needs before it can start; a failure is reported the
+/// way the install's own would be.
+fn prepare(app: &AppHandle) -> Result<(Dirs, Box<dyn Flasher>), Failure> {
+    dirs(app).and_then(|dirs| Ok((dirs, flasher(app)?))).map_err(|e| {
+        let _ = app.emit(INSTALL_EVENT, Event::Failed(e.failure()));
+        e.failure()
+    })
+}
+
+/// Install on the player: the release with this tag, or the latest.
+/// Progress, the end and any failure arrive as `install-event`; the returned
+/// failure is the same one, for a caller that wants it. A second install
+/// while one runs is refused without an event.
 #[tauri::command]
 pub async fn install(
     app: AppHandle,
     session: State<'_, Arc<Session>>,
     logo: Option<String>,
+    tag: Option<String>,
 ) -> Result<(), Failure> {
     let session = session.inner().clone();
+    let (dirs, flasher) = prepare(&app)?;
     let report = |event: Event| {
         let _ = app.emit(INSTALL_EVENT, event);
     };
-    let prepared = dirs(&app).and_then(|dirs| Ok((dirs, flasher(&app)?)));
-    let (dirs, flasher) = match prepared {
-        Ok(ready) => ready,
-        Err(e) => {
-            report(Event::Failed(e.failure()));
-            return Err(e.failure());
-        }
-    };
     let opts = Options { logo: logo.map(PathBuf::from), ..Options::new(dirs) };
-    install::install(&session, opts, flasher.as_ref(), kit(), &report).await.map_err(|e| e.failure())
+    install::install(&session, opts, flasher.as_ref(), kit(tag), &report)
+        .await
+        .map_err(|e| e.failure())
+}
+
+/// Write a ready-to-flash ROM zip to the player, as it is. Reported like
+/// `install`. Not on any screen an ordinary user is shown.
+#[tauri::command]
+pub async fn flash_zip(
+    app: AppHandle,
+    session: State<'_, Arc<Session>>,
+    path: String,
+) -> Result<(), Failure> {
+    let session = session.inner().clone();
+    let (dirs, flasher) = prepare(&app)?;
+    let report = |event: Event| {
+        let _ = app.emit(INSTALL_EVENT, event);
+    };
+    install::flash_zip(&session, Options::new(dirs), flasher.as_ref(), Path::new(&path), &report)
+        .await
+        .map_err(|e| e.failure())
+}
+
+/// The kit's releases, newest first, to pick one to install.
+#[tauri::command]
+pub async fn releases() -> Result<Vec<Release>, Failure> {
+    fetch::releases(RELEASES_API).await.map_err(|e| e.failure())
 }
 
 /// The user agreed to quit the programs named in a `busy` event.

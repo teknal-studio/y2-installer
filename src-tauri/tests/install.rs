@@ -20,7 +20,7 @@ use y2_updater::error::{Error, Failure};
 use y2_updater::flasher::{BusyProgram, FlashEvent, Flasher};
 use y2_updater::hash::sha256_bytes;
 use y2_updater::install::{
-    check_logo, downloads_dir, install, logo_preview, Dirs, Event, KitSource, Options, Session, Step, NEED_FREE,
+    check_logo, downloads_dir, flash_zip, install, logo_preview, Dirs, Event, KitSource, Options, Session, Step, NEED_FREE,
 };
 use y2_updater::splash::{H, W};
 
@@ -241,7 +241,7 @@ impl World {
     }
 
     fn release(&self) -> KitSource {
-        KitSource::Release { base: self.server.url.clone() }
+        KitSource::Release { base: self.server.url.clone(), tag: None }
     }
 
     fn recorder(&self, script: Vec<FlashEvent>) -> Recorder {
@@ -889,6 +889,7 @@ fn every_error_has_copy() {
         Error::Checksum { name: "system.img.patch".into() },
         Error::NoSpace { need: 2_500_000_000, free: 0 },
         Error::BadLogo("it is too small".into()),
+        Error::BadZip("it isn't a zip file".into()),
         unreadable,
         Error::NoFlasher,
         Error::AlreadyRunning,
@@ -907,6 +908,148 @@ fn every_error_has_copy() {
         }
         assert!(said.body.ends_with('.'), "{said:?}");
     }
+}
+
+/// A test ROM as `package_rom.py` writes it: the scatter and its images, flat.
+fn rom_zip(dir: &Path, files: &[(&str, &[u8])]) -> PathBuf {
+    let path = dir.join("rom_y2.zip");
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in files {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+    path
+}
+
+const ZIP_SCATTER: &str = "MT6582_Android_scatter.txt";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flash_zip_writes_the_zip_as_it_is() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let system = noise(200_000, 3);
+    let zip = rom_zip(w.dir.path(), &[(ZIP_SCATTER, SCATTER), ("system.img", &system)]);
+    flash_zip(&w.session, w.options(), &flasher, &zip, &w.report()).await.unwrap();
+
+    let flashes = flasher.flashes.lock().unwrap();
+    assert_eq!(flashes.len(), 1);
+    assert_eq!(flashes[0].0, ZIP_SCATTER);
+    assert_eq!(
+        flashes[0].1,
+        HashMap::from([
+            (ZIP_SCATTER.to_string(), SCATTER.to_vec()),
+            ("system.img".to_string(), system),
+        ])
+    );
+    // nothing fetched, nothing built from a kit, no logo
+    assert!(w.server.requests().is_empty());
+    assert_eq!(
+        w.marks(),
+        vec![
+            Event::Started(Step::Build),
+            Event::Done(Step::Build),
+            Event::Ready,
+            Event::Started(Step::Connect),
+            Event::Done(Step::Connect),
+            Event::Started(Step::Flash),
+            Event::Done(Step::Flash),
+            Event::Finished,
+        ]
+    );
+    assert!(w.session.can_quit());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flash_zip_waits_for_the_player_to_be_off() {
+    let w = Arc::new(World::new());
+    w.hold_at_ready.store(true, Ordering::SeqCst);
+    let zip = rom_zip(w.dir.path(), &[(ZIP_SCATTER, SCATTER), ("system.img", b"system")]);
+    let flasher = Arc::new(w.recorder(good_run()));
+    let run = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move {
+            flash_zip(&w.session, w.options(), flasher.as_ref(), &zip, &w.report()).await
+        }
+    });
+    w.until(&Event::Ready).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    w.session.player_ready();
+    run.await.unwrap().unwrap();
+    assert_eq!(flasher.flashes.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flash_zip_refuses_a_bad_zip_before_any_flasher() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let zip = rom_zip(w.dir.path(), &[("system.img", b"system")]);
+    let r = flash_zip(&w.session, w.options(), &flasher, &zip, &w.report()).await;
+    assert!(matches!(r, Err(Error::BadZip(_))), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    let events = w.events();
+    assert_eq!(failure(events.last().unwrap()).title, "We can't use that zip");
+    assert!(!events.contains(&Event::Ready));
+    // and the next one can run
+    assert!(w.session.can_quit());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flash_zip_needs_room_for_the_zip() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let zip = rom_zip(w.dir.path(), &[(ZIP_SCATTER, &[0u8; 100]), ("system.img", &[0u8; 5000])]);
+    let opts = Options { free_space: |_| Ok(10), ..w.options() };
+    let r = flash_zip(&w.session, opts, &flasher, &zip, &w.report()).await;
+    assert!(matches!(r, Err(Error::NoSpace { need: 5100, free: 10 })), "{r:?}");
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    assert!(!w.dirs().work.join("flash").join("system.img").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn flash_zip_deals_with_busy_programs_first() {
+    let w = Arc::new(World::new());
+    let zip = rom_zip(w.dir.path(), &[(ZIP_SCATTER, SCATTER), ("system.img", b"system")]);
+    let flasher = Arc::new(w.recorder(good_run()));
+    let busy = vec![BusyProgram { name: "Android File Transfer".into(), pid: 42 }];
+    *flasher.busy.lock().unwrap() = busy.clone();
+    let run = tokio::spawn({
+        let (w, flasher) = (w.clone(), flasher.clone());
+        async move {
+            flash_zip(&w.session, w.options(), flasher.as_ref(), &zip, &w.report()).await
+        }
+    });
+    w.until(&Event::Busy(busy)).await;
+    assert!(flasher.flashes.lock().unwrap().is_empty());
+    w.session.quit_busy();
+    run.await.unwrap().unwrap();
+    assert_eq!(*flasher.quits.lock().unwrap(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_tag_installs_that_release() {
+    let w = World::new();
+    // the latest release is something else entirely
+    w.server.put("/releases/latest/download/manifest.json", b"{\"schema\": 99}");
+    w.server.put("/releases/download/v1.0.0/manifest.json", w.manifest.to_string().as_bytes());
+    let flasher = w.recorder(good_run());
+    let kit = KitSource::Release { base: w.server.url.clone(), tag: Some("v1.0.0".into()) };
+    install(&w.session, w.options(), &flasher, kit, &w.report()).await.unwrap();
+    assert_eq!(w.requests_for("/releases/latest/"), 0);
+    assert_eq!(flasher.flashes.lock().unwrap()[0].1, w.rom);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_that_is_not_plain_is_refused_without_a_request() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let kit = KitSource::Release { base: w.server.url.clone(), tag: Some("../../evil".into()) };
+    let r = install(&w.session, w.options(), &flasher, kit, &w.report()).await;
+    assert!(matches!(r, Err(Error::BadManifest(_))), "{r:?}");
+    assert!(w.server.requests().is_empty());
+    assert!(flasher.flashes.lock().unwrap().is_empty());
 }
 
 /// The screens read these exact shapes (`InstallEvent` in `src/lib/api.ts`).

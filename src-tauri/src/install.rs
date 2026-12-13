@@ -16,6 +16,7 @@ use crate::fetch::{self, Want};
 use crate::flasher::{device_seen, BusyProgram, FlashEvent, Flasher};
 use crate::hash::{sha256_bytes, sha256_file};
 use crate::manifest::{self, Manifest};
+use crate::rom_zip;
 use crate::splash;
 
 /// Free space an install needs: the stock zip, its files unpacked, and the
@@ -83,8 +84,8 @@ impl Options {
 
 /// Where the release kit comes from.
 pub enum KitSource {
-    /// The latest release under this address.
-    Release { base: String },
+    /// A release under this address: the one with this tag, or the latest.
+    Release { base: String, tag: Option<String> },
     /// A folder holding `manifest.json` and the patches. For development.
     Folder(PathBuf),
 }
@@ -316,7 +317,8 @@ async fn run(
     // and then nothing needs downloading.
     on(Event::Started(Step::Firmware));
     let text = match kit {
-        KitSource::Release { base } => fetch::latest_manifest(base).await?,
+        KitSource::Release { base, tag: None } => fetch::latest_manifest(base).await?,
+        KitSource::Release { base, tag: Some(tag) } => fetch::tagged_manifest(base, tag).await?,
         KitSource::Folder(dir) => fs::read_to_string(dir.join("manifest.json"))?,
     };
     let m = manifest::parse(&text)?;
@@ -367,6 +369,19 @@ async fn run(
         on(Event::Done(Step::Logo));
     }
 
+    write(session, opts, flasher, &flash_dir, &m.scatter, on).await
+}
+
+/// The last part of every install: wait for the user to say the player is
+/// off, then write the files in `flash_dir` to it.
+async fn write(
+    session: &Session,
+    opts: &Options,
+    flasher: &dyn Flasher,
+    flash_dir: &Path,
+    scatter: &str,
+    on: &(dyn Fn(Event) + Sync),
+) -> Result<End, Error> {
     // No flasher until the user says the player is off: one that is waiting
     // would write a player that was plugged in early. Listening starts
     // before the screens are told, so their answer can't slip past.
@@ -392,7 +407,7 @@ async fn run(
     *session.flasher.lock().unwrap_or_else(|e| e.into_inner()) = Some(flasher.stopper());
     let mut found = false;
     let flashed = block_in_place(|| {
-        flasher.flash(&flash_dir, &m.scatter, opts.wait, &mut |event| {
+        flasher.flash(flash_dir, scatter, opts.wait, &mut |event| {
             if !found && device_seen(&event) {
                 found = true;
                 session.flashing.store(true, Ordering::SeqCst);
@@ -415,6 +430,59 @@ async fn run(
     }
     on(Event::Done(Step::Flash));
     Ok(End::Installed)
+}
+
+/// Write a ready-to-flash ROM zip to the player, as it is: nothing is
+/// downloaded, built or checked against a manifest, and no logo is added.
+/// For trying a build that has no release yet. Reported like `install`.
+pub async fn flash_zip(
+    session: &Session,
+    opts: Options,
+    flasher: &dyn Flasher,
+    zip: &Path,
+    on: &(dyn Fn(Event) + Sync),
+) -> Result<(), Error> {
+    if session.running.swap(true, Ordering::SeqCst) && !take_over(session).await {
+        return Err(Error::AlreadyRunning);
+    }
+    let _running = Running(session);
+    let _awake = Awake::start();
+    let result = run_zip(session, &opts, flasher, zip, on).await;
+    match result {
+        Ok(End::Installed) => on(Event::Finished),
+        Ok(End::GaveWay) => {}
+        Err(ref e) => on(Event::Failed(e.failure())),
+    }
+    result.map(|_| ())
+}
+
+async fn run_zip(
+    session: &Session,
+    opts: &Options,
+    flasher: &dyn Flasher,
+    zip: &Path,
+    on: &(dyn Fn(Event) + Sync),
+) -> Result<End, Error> {
+    let dirs = &opts.dirs;
+    fs::create_dir_all(&dirs.cache)?;
+    fs::create_dir_all(&dirs.work)?;
+    // held until this run ends, however it ends
+    let _only_us = lock_installs(&dirs.cache)?;
+    // a zip that can't be used says so now, before anyone is asked to quit
+    let need = block_in_place(|| rom_zip::size(zip))?;
+    let free = (opts.free_space)(&dirs.work)?;
+    if free < need {
+        return Err(Error::NoSpace { need, free });
+    }
+    // a flasher from an earlier run may still be reading the files
+    clear_the_way(session, flasher, on).await?;
+
+    on(Event::Started(Step::Build));
+    let flash_dir = dirs.work.join("flash");
+    block_in_place(|| rom_zip::unpack(zip, &flash_dir))?;
+    on(Event::Done(Step::Build));
+
+    write(session, opts, flasher, &flash_dir, rom_zip::SCATTER, on).await
 }
 
 /// One install at a time on this computer. A second copy of the app shares
@@ -464,7 +532,7 @@ async fn download(
     let mut found = Vec::new();
     for p in patches {
         let path = match kit {
-            KitSource::Release { base } => {
+            KitSource::Release { base, .. } => {
                 let url = fetch::patch_url(base, &m.source.tag, &p.name);
                 let want = Want { url: &url, sha256: &p.sha256, size: Some(p.size) };
                 fetch::fetch(want, cache, &progress).await?

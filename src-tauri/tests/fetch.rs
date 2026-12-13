@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use common::{Server, noise};
 use y2_updater::error::Error;
-use y2_updater::fetch::{Want, fetch, latest_manifest, patch_url};
+use y2_updater::fetch::{Release, Want, fetch, good_tag, latest_manifest, patch_url, releases, tagged_manifest};
 use y2_updater::hash::sha256_bytes;
 
 struct Case {
@@ -176,4 +176,70 @@ fn patch_url_names_the_tag() {
         patch_url("https://github.com/o/r", "v1.0.0", "system.img.patch"),
         "https://github.com/o/r/releases/download/v1.0.0/system.img.patch"
     );
+}
+
+#[tokio::test]
+async fn manifest_of_a_tag_comes_from_that_tag() {
+    let server = Server::start();
+    server.put("/releases/download/v1.1.1/manifest.json", b"{\"schema\": 1}");
+    assert_eq!(tagged_manifest(&server.url, "v1.1.1").await.unwrap(), "{\"schema\": 1}");
+    assert_eq!(server.requests()[0].0, "/releases/download/v1.1.1/manifest.json");
+}
+
+#[tokio::test]
+async fn a_bad_tag_is_refused_without_a_request() {
+    let server = Server::start();
+    for tag in ["", "../latest", "v1/2", "v1 2", "v1?x=1", &"v".repeat(65)] {
+        assert!(matches!(tagged_manifest(&server.url, tag).await, Err(Error::BadManifest(_))), "{tag}");
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn a_tag_is_letters_digits_dots_dashes_and_underscores() {
+    for tag in ["v1.1.2", "v1.2.0-rc.1", "test_build", "1"] {
+        assert!(good_tag(tag), "{tag}");
+    }
+    for tag in ["", "..", ".", "a/b", "a b", "a%2Fb", "é"] {
+        assert!(!good_tag(tag), "{tag}");
+    }
+}
+
+#[tokio::test]
+async fn releases_lists_newest_first_without_drafts() {
+    let server = Server::start();
+    let body = serde_json::json!([
+        {"tag_name": "v2.0.0", "name": "Draft", "published_at": null, "draft": true, "prerelease": false},
+        {"tag_name": "v1.2.0-rc.1", "name": "1.2 RC", "published_at": "2026-12-09T10:00:00Z", "draft": false, "prerelease": true},
+        {"tag_name": "v1.1.2", "name": null, "published_at": "2026-12-08T10:00:00Z", "draft": false, "prerelease": false},
+        {"tag_name": "../evil", "name": "Evil", "published_at": "2026-12-07T10:00:00Z", "draft": false, "prerelease": false},
+        {"tag_name": "v1.1.1", "name": "First", "published_at": "2026-12-06T10:00:00Z", "draft": false, "prerelease": false}
+    ]);
+    server.put("/repos/o/r/releases?per_page=30", body.to_string().as_bytes());
+    let got = releases(&format!("{}/repos/o/r/releases", server.url)).await.unwrap();
+    let release = |tag: &str, name: &str, day: &str, prerelease: bool, latest: bool| Release {
+        tag: tag.into(),
+        name: name.into(),
+        published: format!("2026-12-{day}T10:00:00Z"),
+        prerelease,
+        latest,
+    };
+    assert_eq!(
+        got,
+        vec![
+            release("v1.2.0-rc.1", "1.2 RC", "09", true, false),
+            // no name of its own: its tag
+            release("v1.1.2", "v1.1.2", "08", false, true),
+            release("v1.1.1", "First", "06", false, false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn releases_that_cannot_be_fetched_are_a_download_failure() {
+    let server = Server::start();
+    let api = format!("{}/repos/o/r/releases", server.url);
+    assert!(matches!(releases(&api).await, Err(Error::Download { .. })));
+    server.put("/repos/o/r/releases?per_page=30", b"not json");
+    assert!(matches!(releases(&api).await, Err(Error::Download { .. })));
 }

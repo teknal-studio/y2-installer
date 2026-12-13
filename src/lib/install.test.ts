@@ -6,6 +6,7 @@ import type { Failure, InstallEvent } from "./api";
 
 vi.mock("./api", () => ({
   install: vi.fn(),
+  flashZip: vi.fn(),
   onInstallEvent: vi.fn(),
   quitBusy: vi.fn(),
   playerReady: vi.fn(),
@@ -20,6 +21,7 @@ import Done from "./Done.svelte";
 import Installing from "./Installing.svelte";
 
 const install = vi.mocked(api.install);
+const flashZip = vi.mocked(api.flashZip);
 const onInstallEvent = vi.mocked(api.onInstallEvent);
 const quitBusy = vi.mocked(api.quitBusy);
 const playerReady = vi.mocked(api.playerReady);
@@ -73,6 +75,7 @@ beforeEach(() => {
   });
   // an install that is still going
   install.mockReturnValue(new Promise(() => {}));
+  flashZip.mockReturnValue(new Promise(() => {}));
   quitBusy.mockResolvedValue();
   playerReady.mockResolvedValue();
   openTipPage.mockResolvedValue();
@@ -95,6 +98,83 @@ const line = (title: string) => screen.getByText(title).closest("li") as HTMLLIE
 const state = (title: string) => line(title).dataset.state;
 const bar = (title: string) => within(line(title)).queryByRole("progressbar");
 
+describe("the hidden doors' installs", () => {
+  test("a_tag_is_passed_to_the_install", async () => {
+    render(Installing, { logo: "/mine.png", preview: MINE, tag: "v1.1.1", onAgain: () => {} });
+    await waitFor(() => expect(install).toHaveBeenCalledExactlyOnceWith("/mine.png", "v1.1.1"));
+    expect(flashZip).not.toHaveBeenCalled();
+  });
+
+  test("a_zip_is_flashed_not_installed", async () => {
+    render(Installing, { logo: null, preview: null, zip: "/out/rom_y2.zip", onAgain: () => {} });
+    await waitFor(() => expect(flashZip).toHaveBeenCalledExactlyOnceWith("/out/rom_y2.zip"));
+    expect(install).not.toHaveBeenCalled();
+    // two lines: no firmware to get, no logo to add
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent?.trim())).toEqual([
+      "Unpacking your ROM",
+      FLASH,
+    ]);
+    expect(screen.queryByText(FIRMWARE)).toBeNull();
+    expect(screen.queryByText(BUILD)).toBeNull();
+  });
+
+  test("a_zip_goes_through_the_same_steps_to_the_y2", async () => {
+    const user = userEvent.setup();
+    render(Installing, { logo: null, preview: null, zip: "/out/rom_y2.zip", onAgain: () => {} });
+    await waitFor(() => expect(flashZip).toHaveBeenCalled());
+    say({ type: "started", data: "build" });
+    await waitFor(() => expect(state("Unpacking your ROM")).toBe("running"));
+    say({ type: "done", data: "build" });
+    say({ type: "ready" });
+    await user.click(await screen.findByRole("button", { name: NO_CARD }));
+    await user.click(await screen.findByRole("button", { name: IS_OFF }));
+    expect(playerReady).toHaveBeenCalledOnce();
+    expect(await screen.findByText(LOOKING)).toBeInTheDocument();
+  });
+
+  test("a_zip_that_cannot_be_used_offers_the_way_back", async () => {
+    const user = userEvent.setup();
+    const onAgain = vi.fn();
+    render(Installing, { logo: null, preview: null, zip: "/out/notes.zip", onAgain });
+    await waitFor(() => expect(flashZip).toHaveBeenCalled());
+    say({
+      type: "failed",
+      data: { title: "We can't use that zip", body: "It isn't a zip file.", can_retry: false },
+    });
+    expect(await screen.findByText("We can't use that zip")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(onAgain).toHaveBeenCalledOnce();
+  });
+
+  test("a_picked_version_that_fails_offers_the_way_back_too", async () => {
+    const user = userEvent.setup();
+    const onAgain = vi.fn();
+    render(Installing, { logo: null, preview: null, tag: "v0.0.1", onAgain });
+    await waitFor(() => expect(install).toHaveBeenCalled());
+    say({ type: "failed", data: NOT_SEEN });
+    await user.click(await screen.findByRole("button", { name: "Back" }));
+    expect(onAgain).toHaveBeenCalledOnce();
+  });
+
+  test("an_ordinary_install_that_fails_has_no_back", async () => {
+    await start();
+    say({ type: "failed", data: NOT_SEEN });
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  test("trying_a_zip_again_flashes_the_zip_again", async () => {
+    const user = userEvent.setup();
+    render(Installing, { logo: null, preview: null, zip: "/out/rom_y2.zip", onAgain: () => {} });
+    await waitFor(() => expect(flashZip).toHaveBeenCalledTimes(1));
+    say({ type: "failed", data: NOT_SEEN });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(flashZip).toHaveBeenCalledTimes(2);
+    expect(install).not.toHaveBeenCalled();
+  });
+});
+
 describe("the installing screen", () => {
   test("starts_the_install_only_once_it_is_listening", async () => {
     let listening = false;
@@ -109,12 +189,12 @@ describe("the installing screen", () => {
       return new Promise(() => {});
     });
     await start("/somewhere/mine.png", MINE);
-    expect(install).toHaveBeenCalledExactlyOnceWith("/somewhere/mine.png");
+    expect(install).toHaveBeenCalledExactlyOnceWith("/somewhere/mine.png", null);
   });
 
   test("lines_tick_off_as_events_arrive", async () => {
     await start();
-    expect(install).toHaveBeenCalledExactlyOnceWith(null);
+    expect(install).toHaveBeenCalledExactlyOnceWith(null, null);
     for (const title of [FIRMWARE, BUILD, FLASH]) expect(state(title)).toBe("waiting");
 
     say({ type: "started", data: "firmware" });
@@ -212,7 +292,7 @@ describe("the installing screen", () => {
     // again, from the top, with the same logo
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
-    expect(install).toHaveBeenLastCalledWith("/somewhere/mine.png");
+    expect(install).toHaveBeenLastCalledWith("/somewhere/mine.png", null);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(state(FIRMWARE)).toBe("waiting");
     expect(state(FLASH)).toBe("waiting");

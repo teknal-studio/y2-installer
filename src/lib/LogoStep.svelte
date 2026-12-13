@@ -3,12 +3,19 @@
   // starts the install.
   import { onMount } from "svelte";
 
-  import { checkLogo, chooseLogo, onLogoDrop, type Failure } from "./api";
+  import { checkLogo, chooseLogo, onFileDrop, type Failure } from "./api";
   import { logoStep } from "./copy";
   import Frame from "./Frame.svelte";
 
-  /** Called with the user's logo file and its preview, or two nulls for ours. */
-  let { onInstall }: { onInstall: (logo: string | null, preview: string | null) => void } = $props();
+  let {
+    onInstall,
+    version = null,
+  }: {
+    /** Called with the user's logo file and its preview, or two nulls for ours. */
+    onInstall: (logo: string | null, preview: string | null) => void;
+    /** The version picked by hand, if one was: said, so it isn't a surprise. */
+    version?: string | null;
+  } = $props();
 
   /** The user's logo: where it is, and how the Y2 will show it. */
   let mine: { path: string; preview: string } | null = $state(null);
@@ -48,7 +55,7 @@
   }
 
   onMount(() => {
-    const listening = onLogoDrop({ over: (held) => (dropping = held), drop: offer });
+    const listening = onFileDrop({ over: (held) => (dropping = held), drop: offer });
     return () => {
       listening.then((stop) => stop());
     };
@@ -62,7 +69,15 @@
   {/snippet}
 
   <section>
-    <h2>{logoStep.title}</h2>
+    <!-- a file let go of anywhere in the window is taken; this says so -->
+    <button class="zone" data-dropping={dropping} onclick={choose}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 16V5m0 0l-4.5 4.5M12 5l4.5 4.5M4.5 15.5v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2.5" />
+      </svg>
+      <b>{logoStep.zone.title}</b>
+      <span class="or">{logoStep.zone.or}</span>
+      <small>{logoStep.zone.kinds}</small>
+    </button>
     <p class="state">
       {#if checking}
         {logoStep.checking}
@@ -74,6 +89,9 @@
     </p>
     {#if mine}
       <button class="link" onclick={useOurs}>{logoStep.useOurs}</button>
+    {/if}
+    {#if version}
+      <p class="version">{logoStep.version(version)}</p>
     {/if}
     {#if refused}
       <div class="refused" role="alert">
@@ -101,15 +119,14 @@
     padding-top: 14px;
   }
 
-  h2 {
-    font-family: var(--body);
-    font-weight: 600;
-    font-size: 16px;
-    margin: 0 0 2px;
+  .state {
+    margin: 12px 0 10px;
+    color: var(--quiet);
+    font-size: 14px;
   }
 
-  .state {
-    margin: 0 0 10px;
+  .version {
+    margin: 10px 0 0;
     color: var(--quiet);
     font-size: 14px;
   }
