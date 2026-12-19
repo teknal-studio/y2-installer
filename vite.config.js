@@ -24,8 +24,10 @@ export default defineConfig(() => ({
           port: 1421,
         }
       : undefined,
+    // 3. the brand images live in `assets`, outside the folders served by default
+    fs: { allow: ["assets"] },
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
+      // 4. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
     },
   },

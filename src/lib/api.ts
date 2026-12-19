@@ -35,13 +35,38 @@ async function listenTo<T>(name: string, handler: (payload: T) => void): Promise
   }
 }
 
+/** A published version of the firmware. */
+export type Release = {
+  tag: string;
+  /** its title, or its tag if it has none */
+  name: string;
+  /** when it was published (ISO 8601), or "" */
+  published: string;
+  prerelease: boolean;
+  /** the one an ordinary install gets */
+  latest: boolean;
+};
+
 /**
- * Install on the Y2, with the user's logo file or (null) ours. How it goes
- * arrives through `onInstallEvent`; this rejects with the `Failure` it ended
- * in, if it did.
+ * Install on the Y2, with the user's logo file or (null) ours: the version
+ * with this tag, or (null) the latest. How it goes arrives through
+ * `onInstallEvent`; this rejects with the `Failure` it ended in, if it did.
  */
-export function install(logo: string | null): Promise<void> {
-  return invoke<void>("install", { logo });
+export function install(logo: string | null, tag: string | null): Promise<void> {
+  return invoke<void>("install", { logo, tag });
+}
+
+/**
+ * Write a ready-to-flash ROM zip to the Y2, exactly as it is. Reported the
+ * way `install` is.
+ */
+export function flashZip(path: string): Promise<void> {
+  return invoke<void>("flash_zip", { path });
+}
+
+/** The versions that can be installed, newest first. */
+export function releases(): Promise<Release[]> {
+  return invoke<Release[]>("releases");
 }
 
 export function onInstallEvent(handler: (event: InstallEvent) => void): Promise<() => void> {
@@ -86,15 +111,25 @@ export function checkLogo(path: string): Promise<string> {
   return invoke<string>("check_logo", { path });
 }
 
-/** Ask for an image file. Resolves to its path, or null if cancelled. */
-export async function chooseLogo(): Promise<string | null> {
+/** Ask for a file of one of these kinds. Resolves to its path, or null if cancelled. */
+async function chooseFile(name: string, extensions: string[]): Promise<string | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const picked = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    filters: [{ name, extensions }],
   });
   return typeof picked === "string" ? picked : null;
+}
+
+/** Ask for an image file. Resolves to its path, or null if cancelled. */
+export function chooseLogo(): Promise<string | null> {
+  return chooseFile("Images", ["png", "jpg", "jpeg", "webp"]);
+}
+
+/** Ask for a ROM zip. Resolves to its path, or null if cancelled. */
+export function chooseZip(): Promise<string | null> {
+  return chooseFile("ROM zip", ["zip"]);
 }
 
 export type DropHandlers = {
@@ -105,7 +140,7 @@ export type DropHandlers = {
 };
 
 /** Listen for a file dragged onto the window. Resolves to "stop listening". */
-export async function onLogoDrop(handlers: DropHandlers): Promise<() => void> {
+export async function onFileDrop(handlers: DropHandlers): Promise<() => void> {
   try {
     const { getCurrentWebview } = await import("@tauri-apps/api/webview");
     return await getCurrentWebview().onDragDropEvent((event) => {

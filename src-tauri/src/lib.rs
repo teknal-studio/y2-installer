@@ -8,6 +8,7 @@ pub mod flasher;
 pub mod hash;
 pub mod install;
 pub mod manifest;
+pub mod rom_zip;
 pub mod splash;
 
 pub const APP_NAME: &str = "TEKNAL STUDIO Y2 Updater";
@@ -26,6 +27,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::check_logo,
             commands::install,
+            commands::flash_zip,
+            commands::releases,
             commands::quit_busy,
             commands::player_ready,
             commands::open_tip_page,

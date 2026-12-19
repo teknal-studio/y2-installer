@@ -102,3 +102,61 @@ label:has(input[type="checkbox"]),
 input[type="checkbox"] {
   cursor: pointer;
 }
+
+/* somewhere to drop a file, which is also a button that asks for one */
+.zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 22px 16px 20px;
+  border: 1.5px dashed #5a5a72;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--paper);
+  font: inherit;
+  text-align: center;
+  transition:
+    border-color 120ms,
+    background-color 120ms;
+}
+
+.zone:hover,
+.zone[data-dropping="true"] {
+  border-color: var(--aqua);
+}
+
+.zone[data-dropping="true"] {
+  background: color-mix(in srgb, var(--aqua) 10%, var(--panel));
+}
+
+.zone svg {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  fill: none;
+  stroke: var(--aqua);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.zone b {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.zone .or {
+  color: var(--aqua);
+  font-size: 14px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.zone small {
+  margin-top: 4px;
+  color: var(--quiet);
+  font-size: 13px;
+}

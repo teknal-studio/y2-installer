@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use futures_util::StreamExt;
 use reqwest::StatusCode;
-use reqwest::header::{CONTENT_RANGE, RANGE};
+use reqwest::header::{ACCEPT, CONTENT_RANGE, RANGE};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
@@ -60,23 +60,99 @@ pub async fn fetch(
 
 /// The latest release's manifest, as text. Never cached.
 pub async fn latest_manifest(base: &str) -> Result<String, Error> {
-    let url = format!("{base}/releases/latest/download/manifest.json");
-    let fail = |e: reqwest::Error| failed(&url, e);
-    let response = client()?.get(&url).send().await.map_err(fail)?;
+    small_text(&format!("{base}/releases/latest/download/manifest.json"), "the manifest", None).await
+}
+
+/// The manifest of one release, by its tag. Never cached.
+pub async fn tagged_manifest(base: &str, tag: &str) -> Result<String, Error> {
+    if !good_tag(tag) {
+        return Err(Error::BadManifest("the release's tag isn't a plain one".into()));
+    }
+    small_text(&format!("{base}/releases/download/{tag}/manifest.json"), "the manifest", None).await
+}
+
+/// A tag that can go into an address as it is: letters, digits, `.`, `-`
+/// and `_`, and not a way up out of the folder.
+pub fn good_tag(tag: &str) -> bool {
+    (1..=64).contains(&tag.len())
+        && tag != "."
+        && tag != ".."
+        && tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// Where the list of releases is asked for.
+pub const RELEASES_API: &str =
+    "https://api.github.com/repos/teknal-studio/y2-rekordbox-player/releases";
+
+/// A published release of the kit.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Release {
+    pub tag: String,
+    /// Its title, or its tag if it has none.
+    pub name: String,
+    /// When it was published, as the server says it (ISO 8601).
+    pub published: String,
+    pub prerelease: bool,
+    /// The one an ordinary install gets.
+    pub latest: bool,
+}
+
+/// The releases, newest first, without drafts. One whose tag couldn't be
+/// put into an address is left out.
+pub async fn releases(api: &str) -> Result<Vec<Release>, Error> {
+    #[derive(serde::Deserialize)]
+    struct Listed {
+        tag_name: String,
+        name: Option<String>,
+        published_at: Option<String>,
+        #[serde(default)]
+        draft: bool,
+        #[serde(default)]
+        prerelease: bool,
+    }
+    let url = format!("{api}?per_page=30");
+    let text = small_text(&url, "the list", Some("application/vnd.github+json")).await?;
+    let listed: Vec<Listed> = serde_json::from_str(&text)
+        .map_err(|_| Error::Download { url, reason: "the list isn't one we can read".into() })?;
+    let mut found: Vec<Release> = listed
+        .into_iter()
+        .filter(|r| !r.draft && good_tag(&r.tag_name))
+        .map(|r| Release {
+            name: r.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.tag_name.clone()),
+            tag: r.tag_name,
+            published: r.published_at.unwrap_or_default(),
+            prerelease: r.prerelease,
+            latest: false,
+        })
+        .collect();
+    if let Some(latest) = found.iter_mut().find(|r| !r.prerelease) {
+        latest.latest = true;
+    }
+    Ok(found)
+}
+
+/// A small text file, read whole. `what` names it in a failure.
+async fn small_text(url: &str, what: &str, accept: Option<&str>) -> Result<String, Error> {
+    let fail = |e: reqwest::Error| failed(url, e);
+    let mut request = client()?.get(url);
+    if let Some(accept) = accept {
+        request = request.header(ACCEPT, accept);
+    }
+    let response = request.send().await.map_err(fail)?;
     let response = response.error_for_status().map_err(fail)?;
     let mut text = Vec::new();
     let mut body = response.bytes_stream();
     while let Some(chunk) = body.next().await {
         text.extend_from_slice(&chunk.map_err(fail)?);
         if text.len() > MANIFEST_MAX {
-            return Err(Error::Download { url, reason: "the manifest is too big".into() });
+            return Err(Error::Download { url: url.to_string(), reason: format!("{what} is too big") });
         }
     }
     String::from_utf8(text)
-        .map_err(|_| Error::Download { url, reason: "the manifest isn't text".into() })
+        .map_err(|_| Error::Download { url: url.to_string(), reason: format!("{what} isn't text") })
 }
 
-/// A real manifest is a few kilobytes.
+/// A real manifest is a few kilobytes, and a list of releases not much more.
 const MANIFEST_MAX: usize = 1024 * 1024;
 
 pub fn patch_url(base: &str, tag: &str, name: &str) -> String {

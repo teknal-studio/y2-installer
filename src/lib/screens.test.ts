@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 
 import type { DropHandlers } from "./api";
@@ -7,17 +7,23 @@ import type { DropHandlers } from "./api";
 vi.mock("./api", () => ({
   checkLogo: vi.fn(),
   chooseLogo: vi.fn(),
-  onLogoDrop: vi.fn(),
+  chooseZip: vi.fn(),
+  onFileDrop: vi.fn(),
+  releases: vi.fn(),
 }));
 
 import * as api from "./api";
 import Checklist from "./Checklist.svelte";
 import LogoStep from "./LogoStep.svelte";
+import TestRom from "./TestRom.svelte";
+import Versions from "./Versions.svelte";
 import Y2 from "./Y2.svelte";
 
 const checkLogo = vi.mocked(api.checkLogo);
 const chooseLogo = vi.mocked(api.chooseLogo);
-const onLogoDrop = vi.mocked(api.onLogoDrop);
+const chooseZip = vi.mocked(api.chooseZip);
+const releases = vi.mocked(api.releases);
+const onFileDrop = vi.mocked(api.onFileDrop);
 
 const MINE = "data:image/png;base64,MINE";
 const OTHER = "data:image/png;base64,OTHER";
@@ -32,7 +38,7 @@ let dropHandlers: DropHandlers | undefined;
 beforeEach(() => {
   vi.resetAllMocks();
   dropHandlers = undefined;
-  onLogoDrop.mockImplementation(async (handlers) => {
+  onFileDrop.mockImplementation(async (handlers) => {
     dropHandlers = handlers;
     return () => {};
   });
@@ -99,6 +105,63 @@ describe("the checklist", () => {
     expect(box("An Innioasis Y2 player")).toBeChecked();
   });
 
+  describe("the hidden doors", () => {
+    const both = { metaKey: true, shiftKey: true };
+    const doors = () => ({ onDone: vi.fn(), onTestRom: vi.fn(), onVersions: vi.fn() });
+    /** Where a click on the disabled button lands: it lets clicks through. */
+    const aroundTheButton = () => button().parentElement as HTMLElement;
+
+    test("shift_command_click_while_disabled_opens_the_test_rom_door", async () => {
+      const on = doors();
+      render(Checklist, on);
+      expect(button()).toBeDisabled();
+      await fireEvent.click(aroundTheButton(), both);
+      expect(on.onTestRom).toHaveBeenCalledOnce();
+      expect(on.onVersions).not.toHaveBeenCalled();
+      expect(on.onDone).not.toHaveBeenCalled();
+    });
+
+    test("a_plain_click_while_disabled_does_nothing", async () => {
+      const on = doors();
+      render(Checklist, on);
+      await fireEvent.click(aroundTheButton());
+      await fireEvent.click(aroundTheButton(), { metaKey: true });
+      await fireEvent.click(aroundTheButton(), { shiftKey: true });
+      await fireEvent.click(aroundTheButton(), { ctrlKey: true, shiftKey: true });
+      expect(on.onTestRom).not.toHaveBeenCalled();
+      expect(on.onVersions).not.toHaveBeenCalled();
+      expect(on.onDone).not.toHaveBeenCalled();
+    });
+
+    test("shift_command_click_while_enabled_opens_versions_and_not_the_logo_step", async () => {
+      const user = userEvent.setup();
+      const on = doors();
+      render(Checklist, on);
+      for (const name of required) await user.click(box(name));
+      await fireEvent.click(button(), both);
+      expect(on.onVersions).toHaveBeenCalledOnce();
+      expect(on.onDone).not.toHaveBeenCalled();
+      expect(on.onTestRom).not.toHaveBeenCalled();
+    });
+
+    test("one_modifier_is_not_enough_while_enabled", async () => {
+      const user = userEvent.setup();
+      const on = doors();
+      render(Checklist, on);
+      for (const name of required) await user.click(box(name));
+      await fireEvent.click(button(), { metaKey: true });
+      await fireEvent.click(button(), { shiftKey: true });
+      expect(on.onDone).toHaveBeenCalledTimes(2);
+      expect(on.onVersions).not.toHaveBeenCalled();
+    });
+
+    test("nothing_on_the_screen_gives_the_doors_away", () => {
+      render(Checklist, doors());
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      expect(screen.queryByText(/zip|version|test/i)).toBeNull();
+    });
+  });
+
   test("says_what_the_card_is_for_in_bens_words", () => {
     render(Checklist, { onDone: vi.fn() });
     expect(screen.getByRole("heading", { name: "Your Crate In Your Pocket" })).toBeInTheDocument();
@@ -139,6 +202,45 @@ describe("the logo step", () => {
     dropHandlers!.drop("/dropped/mine.webp");
     await waitFor(() => expect(onTheY2().src).toBe(MINE));
     expect(checkLogo).toHaveBeenCalledWith("/dropped/mine.webp");
+  });
+
+  const zone = () => screen.getByRole("button", { name: /Drop your DJ logo here/ });
+
+  test("dropzone_says_a_logo_can_be_dropped_here", () => {
+    render(LogoStep, { onInstall: vi.fn() });
+    expect(zone()).toHaveTextContent("Drop your DJ logo here");
+    expect(zone()).toHaveTextContent("or choose a file");
+    expect(zone()).toHaveTextContent("PNG, JPG or WebP · optional");
+    expect(screen.getByText("Using the TEKNAL STUDIO logo.")).toBeInTheDocument();
+  });
+
+  test("clicking_the_dropzone_asks_for_a_file", async () => {
+    const user = userEvent.setup();
+    chooseLogo.mockResolvedValue("/somewhere/mine.png");
+    checkLogo.mockResolvedValue(MINE);
+    render(LogoStep, { onInstall: vi.fn() });
+    await user.click(zone());
+    await waitFor(() => expect(onTheY2().src).toBe(MINE));
+    expect(checkLogo).toHaveBeenCalledWith("/somewhere/mine.png");
+    expect(screen.getByText("Using your logo.")).toBeInTheDocument();
+  });
+
+  test("dropzone_lights_up_while_a_file_is_held", async () => {
+    render(LogoStep, { onInstall: vi.fn() });
+    await waitFor(() => expect(dropHandlers).toBeDefined());
+    expect(zone()).toHaveAttribute("data-dropping", "false");
+    dropHandlers!.over(true);
+    await waitFor(() => expect(zone()).toHaveAttribute("data-dropping", "true"));
+    dropHandlers!.over(false);
+    await waitFor(() => expect(zone()).toHaveAttribute("data-dropping", "false"));
+  });
+
+  test("says_which_version_was_picked_and_nothing_when_none_was", () => {
+    const { unmount } = render(LogoStep, { onInstall: vi.fn() });
+    expect(screen.queryByText(/^Version/)).toBeNull();
+    unmount();
+    render(LogoStep, { onInstall: vi.fn(), version: "v1.1.1" });
+    expect(screen.getByText("Version v1.1.1")).toBeInTheDocument();
   });
 
   test("cancelling_the_file_picker_changes_nothing", async () => {
@@ -244,6 +346,138 @@ describe("the logo step", () => {
     expect(onTheY2().src).toBe(OTHER);
     await userEvent.setup().click(install());
     expect(onInstall).toHaveBeenCalledWith("/b.png", OTHER);
+  });
+});
+
+describe("the test ROM screen", () => {
+  const install = () => screen.getByRole("button", { name: "Install this ROM" });
+  const zone = () => screen.getByRole("button", { name: /Drop a ROM \.zip here/ });
+  const show = () => {
+    const on = { onInstall: vi.fn(), onBack: vi.fn() };
+    render(TestRom, on);
+    return on;
+  };
+
+  test("install_is_disabled_until_a_zip_is_chosen", async () => {
+    const user = userEvent.setup();
+    const on = show();
+    expect(install()).toBeDisabled();
+    chooseZip.mockResolvedValue("/builds/out/rom_y2.zip");
+    await user.click(zone());
+    await waitFor(() => expect(install()).toBeEnabled());
+    // its name, not where it is
+    expect(screen.getByText("rom_y2.zip")).toBeInTheDocument();
+    await user.click(install());
+    expect(on.onInstall).toHaveBeenCalledExactlyOnceWith("/builds/out/rom_y2.zip");
+  });
+
+  test("cancelling_the_file_picker_changes_nothing", async () => {
+    const user = userEvent.setup();
+    show();
+    chooseZip.mockResolvedValue(null);
+    await user.click(zone());
+    expect(install()).toBeDisabled();
+  });
+
+  test("a_dropped_zip_is_taken", async () => {
+    const on = show();
+    await waitFor(() => expect(dropHandlers).toBeDefined());
+    dropHandlers!.drop("/builds/out/keep/rom_y2-known-good.ZIP");
+    await waitFor(() => expect(install()).toBeEnabled());
+    await userEvent.setup().click(install());
+    expect(on.onInstall).toHaveBeenCalledWith("/builds/out/keep/rom_y2-known-good.ZIP");
+  });
+
+  test("a_dropped_file_that_is_not_a_zip_is_refused_and_the_zip_before_it_kept", async () => {
+    show();
+    await waitFor(() => expect(dropHandlers).toBeDefined());
+    dropHandlers!.drop("/builds/out/rom_y2.zip");
+    await waitFor(() => expect(install()).toBeEnabled());
+    dropHandlers!.drop("/builds/out/system.img");
+    expect(await screen.findByRole("alert")).toHaveTextContent("That isn't a .zip file.");
+    expect(screen.getByText("rom_y2.zip")).toBeInTheDocument();
+    expect(install()).toBeEnabled();
+  });
+
+  test("back_goes_back", async () => {
+    const on = show();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
+    expect(on.onBack).toHaveBeenCalledOnce();
+    expect(on.onInstall).not.toHaveBeenCalled();
+  });
+
+  test("says_that_this_is_not_the_ordinary_install", () => {
+    show();
+    expect(screen.getByText(/written to the Y2 exactly as it is/)).toBeInTheDocument();
+  });
+});
+
+describe("the versions screen", () => {
+  const LIST = [
+    { tag: "v1.2.0-rc.1", name: "1.2 RC", published: "2026-12-09T10:00:00Z", prerelease: true, latest: false },
+    { tag: "v1.1.2", name: "v1.1.2", published: "2026-12-08T10:00:00Z", prerelease: false, latest: true },
+    { tag: "v1.1.1", name: "First", published: "2026-12-06T10:00:00Z", prerelease: false, latest: false },
+  ];
+  const show = () => {
+    const on = { onPick: vi.fn(), onBack: vi.fn() };
+    render(Versions, on);
+    return on;
+  };
+
+  test("lists_the_releases_and_marks_the_latest", async () => {
+    releases.mockResolvedValue(LIST);
+    show();
+    const rows = await screen.findAllByRole("button", { name: /^v1\./ });
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("v1.2.0-rc.1"),
+      expect.stringContaining("v1.1.2"),
+      expect.stringContaining("v1.1.1"),
+    ]);
+    expect(rows[0]).toHaveTextContent("Pre-release");
+    expect(rows[1]).toHaveTextContent("Latest");
+    expect(rows[2]).not.toHaveTextContent("Latest");
+    // a title that says more than the tag is shown too
+    expect(rows[2]).toHaveTextContent("First");
+  });
+
+  test("picking_one_hands_over_its_tag", async () => {
+    releases.mockResolvedValue(LIST);
+    const on = show();
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^v1\.1\.1/ }));
+    expect(on.onPick).toHaveBeenCalledExactlyOnceWith("v1.1.1");
+  });
+
+  test("says_it_is_getting_the_list", async () => {
+    releases.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(await screen.findByRole("status")).toHaveTextContent("Getting the list…");
+  });
+
+  test("says_so_when_the_list_cannot_be_fetched_and_tries_again", async () => {
+    releases.mockRejectedValueOnce({
+      title: "The download stopped",
+      body: "Check your internet connection.",
+      can_retry: true,
+    });
+    show();
+    expect(await screen.findByText("The download stopped")).toBeInTheDocument();
+    releases.mockResolvedValue(LIST);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /^v1\.1\.2/ })).toBeInTheDocument();
+    expect(screen.queryByText("The download stopped")).toBeNull();
+  });
+
+  test("an_empty_list_says_so", async () => {
+    releases.mockResolvedValue([]);
+    show();
+    expect(await screen.findByText("No versions have been released yet.")).toBeInTheDocument();
+  });
+
+  test("back_goes_back", async () => {
+    releases.mockResolvedValue(LIST);
+    const on = show();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
+    expect(on.onBack).toHaveBeenCalledOnce();
   });
 });
 

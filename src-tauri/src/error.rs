@@ -15,6 +15,10 @@ pub enum Error {
     NoSpace { need: u64, free: u64 },
     #[error("can't use this logo: {0}")]
     BadLogo(String),
+    /// A test ROM zip that can't be flashed. The reason follows "can't use
+    /// this zip:" and is shown to the user.
+    #[error("can't use this zip: {0}")]
+    BadZip(String),
     #[error("the bundled flasher is missing")]
     NoFlasher,
     /// The flasher's own result code, like `DETECT_TIMEOUT`.
@@ -130,6 +134,14 @@ impl Error {
                     None => String::new(),
                 };
                 say("We can't use that image", &body, true)
+            }
+            Error::BadZip(why) => {
+                let mut chars = why.chars();
+                let body = match chars.next() {
+                    Some(first) => format!("{}{}.", first.to_uppercase(), chars.as_str()),
+                    None => String::new(),
+                };
+                say("We can't use that zip", &body, false)
             }
             Error::BadManifest(_) => stopped("KIT"),
             Error::AlreadyRunning => stopped("BUSY"),

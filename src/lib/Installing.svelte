@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
 
   import {
+    flashZip,
     install,
     onInstallEvent,
     onQuitAsked,
@@ -26,12 +27,18 @@
   let {
     logo,
     preview,
+    tag = null,
+    zip = null,
     onAgain,
   }: {
     /** The user's logo file, or null for ours. */
     logo: string | null;
     /** That logo as the Y2 shows it. */
     preview: string | null;
+    /** The version picked by hand, or null for the latest. */
+    tag?: string | null;
+    /** A ROM zip to write as it is, in place of the install. */
+    zip?: string | null;
     /** Once it's installed: the user wants to do another Y2. */
     onAgain: () => void;
   } = $props();
@@ -41,7 +48,12 @@
   /** A line on the screen. Connecting has the three steps in its place. */
   type Line = Exclude<Step, "connect">;
   const all: Line[] = ["firmware", "build", "logo", "flash"];
-  const steps = $derived(all.filter((step) => step !== "logo" || logo !== null));
+  /** A zip is only unpacked and written. */
+  const steps = $derived<Line[]>(
+    zip !== null ? ["build", "flash"] : all.filter((step) => step !== "logo" || logo !== null),
+  );
+  const title = (step: Line) =>
+    zip !== null && step === "build" ? installing.unpacking : installing.lines[step];
   /** Lines whose progress is worth drawing. Building sits at 0, then jumps. */
   const measured: Step[] = ["firmware", "flash"];
 
@@ -105,7 +117,7 @@
     failure = null;
     preparing = null;
     // how it goes arrives as events; a refusal may arrive only here
-    install(logo).catch(fail);
+    (zip !== null ? flashZip(zip) : install(logo, tag)).catch(fail);
   }
 
   /** The Y2 is off: the app may start looking for it. */
@@ -183,12 +195,12 @@
           <li data-state={now}>
             <span class="mark" aria-hidden="true"></span>
             <span class="words">
-              <b>{installing.lines[step]}</b>
+              <b>{title(step)}</b>
               {#if now === "running" && measured.includes(step)}
                 <span
                   class="bar"
                   role="progressbar"
-                  aria-label={installing.lines[step]}
+                  aria-label={title(step)}
                   aria-valuemin="0"
                   aria-valuemax="100"
                   aria-valuenow={percent[step] ?? 0}
@@ -209,6 +221,10 @@
       {#if failure}
         {#if failure.can_retry}
           <button class="btn" onclick={run}>{installing.retry}</button>
+        {/if}
+        {#if zip !== null || tag !== null}
+          <!-- from a hidden door: back to it, to pick another zip or version -->
+          <button class="link" onclick={onAgain}>{installing.back}</button>
         {/if}
       {:else if preparing === "card"}
         <button class="btn" onclick={() => (preparing = "power")}>{prepare.card.button}</button>

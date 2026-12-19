@@ -42,9 +42,16 @@ export const checklist = {
 export const logoStep = {
   dropBefore: "Drop your logo on the Y2, or",
   choose: "choose a file",
-  title: "Boot logo",
-  usingOurs: "Using the TEKNAL STUDIO logo. Drop your own on the Y2 to change it.",
+  /** the dropzone: one button, three lines */
+  zone: {
+    title: "Drop your DJ logo here",
+    or: "or choose a file",
+    kinds: "PNG, JPG or WebP · optional",
+  },
+  usingOurs: "Using the TEKNAL STUDIO logo.",
   usingYours: "Using your logo.",
+  /** only when a version was picked by hand */
+  version: (tag: string) => `Version ${tag}`,
   useOurs: "Use the TEKNAL STUDIO logo",
   checking: "Checking your image…",
   button: "Install on my Y2",
@@ -79,17 +86,48 @@ export const installing = {
     logo: "Adding your logo",
     flash: "Installing on your Y2",
   },
+  /** in place of the build line when a ROM zip is flashed as it is */
+  unpacking: "Unpacking your ROM",
   whileFlashing: "Leave the Y2 plugged in.",
   busy: (names: string[]) =>
     `These can stop your Mac from seeing the Y2: ${names.join(", ")}. Quit them?`,
   quitBusy: "Quit them and continue",
   retry: "Try again",
+  /** after a failed test ROM or hand-picked version only */
+  back: "Back",
   /** If the app itself, not the install, says no. */
   broken: {
     title: "The install stopped",
     body: "Nothing you did wrong. Try again; if it stops again, tell us this code: APP.",
     can_retry: true,
   },
+} as const;
+
+/** Not on any screen an ordinary user is shown: flash a ROM zip as it is. */
+export const testRom = {
+  stage: "Test ROM. Not the ordinary install.",
+  zone: {
+    title: "Drop a ROM .zip here",
+    or: "or choose a file",
+    kinds: "A rom_y2.zip: the scatter and its images",
+  },
+  none: "No ROM chosen.",
+  note: "It will be written to the Y2 exactly as it is. Nothing is downloaded or checked, and no logo is added.",
+  notZip: "That isn't a .zip file.",
+  button: "Install this ROM",
+  back: "Back",
+} as const;
+
+/** Not on any screen an ordinary user is shown: pick a version to install. */
+export const versions = {
+  stage: "Pick a version to install.",
+  title: "Choose a version",
+  loading: "Getting the list…",
+  none: "No versions have been released yet.",
+  latest: "Latest",
+  prerelease: "Pre-release",
+  retry: "Try again",
+  back: "Back",
 } as const;
 
 export const quitGuard = {

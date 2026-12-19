@@ -4,10 +4,33 @@
   import { checklist } from "./copy";
   import Frame from "./Frame.svelte";
 
-  let { onDone }: { onDone: () => void } = $props();
+  let {
+    onDone,
+    onTestRom,
+    onVersions,
+  }: {
+    onDone: () => void;
+    /** Shift+Command on the button before it can be pressed: flash a test ROM. */
+    onTestRom?: () => void;
+    /** Shift+Command on the button once it can: pick a version to install. */
+    onVersions?: () => void;
+  } = $props();
 
   let ticked: Record<string, boolean> = $state({});
   const ready = $derived(checklist.items.every((item) => !item.required || ticked[item.id]));
+
+  /** Both held: one alone is too easy to do by accident. */
+  const secret = (click: MouseEvent) => click.metaKey && click.shiftKey;
+
+  function press(click: MouseEvent) {
+    if (secret(click) && onVersions) onVersions();
+    else onDone();
+  }
+
+  /** A button that can't be pressed lets the click through to here. */
+  function pressAround(click: MouseEvent) {
+    if (!ready && secret(click)) onTestRom?.();
+  }
 </script>
 
 <Frame>
@@ -31,11 +54,24 @@
   </ul>
 
   {#snippet foot()}
-    <button class="btn" disabled={!ready} onclick={onDone}>{checklist.button}</button>
+    <!-- Two doors for testing, for the mouse only and on purpose unmarked. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <span class="around" onclick={pressAround}>
+      <button class="btn" disabled={!ready} onclick={press}>{checklist.button}</button>
+    </span>
   {/snippet}
 </Frame>
 
 <style>
+  .around {
+    display: inline-flex;
+  }
+
+  /* a disabled button swallows its clicks; this one hands them on */
+  .around button:disabled {
+    pointer-events: none;
+  }
+
   h2 {
     font-family: var(--body);
     font-weight: 600;
