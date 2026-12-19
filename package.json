@@ -1,7 +1,7 @@
 {
   "name": "y2-updater",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "TEKNAL STUDIO Y2 Updater",
   "type": "module",
   "scripts": {
