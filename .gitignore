@@ -13,3 +13,5 @@ node_modules
 /src-tauri/binaries
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+/release
+/.venv-dmg
