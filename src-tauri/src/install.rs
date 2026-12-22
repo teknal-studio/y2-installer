@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
@@ -129,10 +130,14 @@ pub fn logo_preview(path: &Path) -> Result<String, Error> {
     Ok(format!("data:image/png;base64,{data}"))
 }
 
+const IDLE: u8 = 0;
+const Y2_INSTALL: u8 = 1;
+const APP_UPDATE: u8 = 2;
+
 /// What the app knows about the install in progress, if any.
 #[derive(Default)]
 pub struct Session {
-    running: AtomicBool,
+    activity: AtomicU8,
     flashing: AtomicBool,
     go: Notify,
     /// The user's word that the player is ready to be plugged in.
@@ -154,6 +159,34 @@ impl Session {
     /// unable to start.
     pub fn can_quit(&self) -> bool {
         !self.flashing.load(Ordering::SeqCst)
+    }
+
+    pub fn y2_running(&self) -> bool {
+        self.activity.load(Ordering::SeqCst) == Y2_INSTALL
+    }
+
+    pub fn app_updating(&self) -> bool {
+        self.activity.load(Ordering::SeqCst) == APP_UPDATE
+    }
+
+    pub fn reserve_app_update(self: &Arc<Self>) -> Option<AppUpdateReservation> {
+        self.reserve(APP_UPDATE)
+            .ok()
+            .map(|_| AppUpdateReservation(Arc::clone(self)))
+    }
+
+    fn reserve(&self, activity: u8) -> Result<u8, u8> {
+        self.activity
+            .compare_exchange(IDLE, activity, Ordering::SeqCst, Ordering::SeqCst)
+    }
+
+    async fn reserve_y2(&self) -> Result<Running<'_>, Error> {
+        match self.reserve(Y2_INSTALL) {
+            Ok(_) => {}
+            Err(Y2_INSTALL) if take_over(self).await => {}
+            Err(_) => return Err(Error::AlreadyRunning),
+        }
+        Ok(Running(self))
     }
 
     /// The app is quitting. A flasher that is still waiting for a player is
@@ -191,7 +224,15 @@ impl Drop for Running<'_> {
         *self.0.flasher.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.0.flashing.store(false, Ordering::SeqCst);
         self.0.parked.store(false, Ordering::SeqCst);
-        self.0.running.store(false, Ordering::SeqCst);
+        self.0.activity.store(IDLE, Ordering::SeqCst);
+    }
+}
+
+pub struct AppUpdateReservation(Arc<Session>);
+
+impl Drop for AppUpdateReservation {
+    fn drop(&mut self) {
+        self.0.activity.store(IDLE, Ordering::SeqCst);
     }
 }
 
@@ -250,11 +291,7 @@ pub async fn install(
     kit: KitSource,
     on: &(dyn Fn(Event) + Sync),
 ) -> Result<(), Error> {
-    if session.running.swap(true, Ordering::SeqCst) && !take_over(session).await {
-        // the run in progress owns the screen; say nothing through `on`
-        return Err(Error::AlreadyRunning);
-    }
-    let _running = Running(session);
+    let _running = session.reserve_y2().await?;
     let _awake = Awake::start();
     let result = run(session, &opts, flasher, &kit, on).await;
     match result {
@@ -285,8 +322,10 @@ async fn take_over(session: &Session) -> bool {
         }
         session.give_way.notify_waiters();
         tokio::time::sleep(Duration::from_millis(10)).await;
-        if !session.running.swap(true, Ordering::SeqCst) {
-            return true;
+        match session.reserve(Y2_INSTALL) {
+            Ok(_) => return true,
+            Err(APP_UPDATE) => return false,
+            Err(_) => {}
         }
     }
     false
@@ -442,10 +481,7 @@ pub async fn flash_zip(
     zip: &Path,
     on: &(dyn Fn(Event) + Sync),
 ) -> Result<(), Error> {
-    if session.running.swap(true, Ordering::SeqCst) && !take_over(session).await {
-        return Err(Error::AlreadyRunning);
-    }
-    let _running = Running(session);
+    let _running = session.reserve_y2().await?;
     let _awake = Awake::start();
     let result = run_zip(session, &opts, flasher, zip, on).await;
     match result {

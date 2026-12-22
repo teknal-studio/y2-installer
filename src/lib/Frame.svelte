@@ -5,6 +5,7 @@
 
   import lockup from "../../assets/brand/lockup-white.png";
   import { brand, checklist } from "./copy";
+  import { getAppVersionContext } from "./app-version";
   import Y2 from "./Y2.svelte";
 
   let {
@@ -15,6 +16,7 @@
     caption,
     children,
     foot,
+    versionAction,
   }: {
     logo?: string;
     logoAlt?: string;
@@ -24,7 +26,10 @@
     caption?: Snippet;
     children?: Snippet;
     foot?: Snippet;
+    versionAction?: Snippet;
   } = $props();
+  const appVersion = getAppVersionContext();
+  const version = $derived(appVersion());
 </script>
 
 <div class="frame">
@@ -36,7 +41,14 @@
     <img class="lockup" src={lockup} alt={brand} draggable="false" />
     <h1>{checklist.headline}</h1>
     <div class="body">{@render children?.()}</div>
-    <div class="foot">{@render foot?.()}</div>
+    <footer class="foot">
+      {@render foot?.()}
+      {#if versionAction}
+        <div class="version-action">{@render versionAction()}</div>
+      {:else if version}
+        <small class="version">v{version}</small>
+      {/if}
+    </footer>
   </main>
 </div>
 
@@ -97,6 +109,17 @@
     border-top: 1px solid var(--line);
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 12px;
+  }
+
+  .version-action {
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .version {
+    margin-left: auto;
+    color: var(--quiet);
+    white-space: nowrap;
   }
 </style>

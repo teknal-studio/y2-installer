@@ -1,5 +1,6 @@
 //! TEKNAL STUDIO Y2 Updater: installs y2-rekordbox-player on an Innioasis Y2.
 
+mod app_update;
 pub mod assemble;
 pub mod commands;
 pub mod error;
@@ -22,9 +23,13 @@ pub fn run() {
     /// The id of our own Quit item in the menu.
     const QUIT: &str = "quit";
 
-    let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init())
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(install::Session::new()))
+        .manage(app_update::AppUpdates::default())
         .invoke_handler(tauri::generate_handler![
+            app_update::app_update_status,
+            app_update::start_app_update,
             commands::check_logo,
             commands::install,
             commands::flash_zip,
@@ -39,6 +44,9 @@ pub fn run() {
         // Our own Quit item. The ready-made one ends the app at once on a
         // Mac, with no chance to ask first, and Cmd+Q goes with it.
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app_update::check_at_launch(app.handle())?;
+
             let quit = MenuItemBuilder::with_id(QUIT, format!("Quit {APP_NAME}"))
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?;
@@ -51,13 +59,20 @@ pub fn run() {
                 .separator()
                 .item(&quit)
                 .build()?;
-            let window = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
+            let window = SubmenuBuilder::new(app, "Window")
+                .minimize()
+                .close_window()
+                .build()?;
             app.set_menu(MenuBuilder::new(app).items(&[&about, &window]).build()?)?;
             Ok(())
         })
         .on_menu_event(|app, event| {
             if event.id().as_ref() == QUIT {
-                if app.state::<Arc<install::Session>>().can_quit() {
+                let session = app.state::<Arc<install::Session>>();
+                if session.app_updating() {
+                    return;
+                }
+                if session.can_quit() {
                     app.exit(0);
                 } else {
                     let _ = app.emit(commands::QUIT_ASKED, ());
@@ -66,11 +81,14 @@ pub fn run() {
         })
         // Closing the window while the player is being written: don't, ask.
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && !window.state::<Arc<install::Session>>().can_quit()
-            {
-                api.prevent_close();
-                let _ = window.emit(commands::QUIT_ASKED, ());
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let session = window.state::<Arc<install::Session>>();
+                if session.app_updating() {
+                    api.prevent_close();
+                } else if !session.can_quit() {
+                    api.prevent_close();
+                    let _ = window.emit(commands::QUIT_ASKED, ());
+                }
             }
         })
         .build(tauri::generate_context!())
@@ -80,11 +98,16 @@ pub fn run() {
     // exit with a code, which is let through. Quit from the Dock can't be
     // held back at all.
     app.run(|app, event| match event {
-        RunEvent::ExitRequested { api, code: None, .. }
-            if !app.state::<Arc<install::Session>>().can_quit() =>
-        {
-            api.prevent_exit();
-            let _ = app.emit(commands::QUIT_ASKED, ());
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } => {
+            let session = app.state::<Arc<install::Session>>();
+            if session.app_updating() {
+                api.prevent_exit();
+            } else if !session.can_quit() {
+                api.prevent_exit();
+                let _ = app.emit(commands::QUIT_ASKED, ());
+            }
         }
         // Leaving: a flasher still waiting for a player goes too. One that
         // is writing is left to finish.

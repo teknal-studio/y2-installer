@@ -206,6 +206,8 @@ pub fn can_quit(session: State<'_, Arc<Session>>) -> bool {
 
 /// The user was warned and chose to quit anyway.
 #[tauri::command]
-pub fn quit_anyway(app: AppHandle) {
-    app.exit(0);
+pub fn quit_anyway(app: AppHandle, session: State<'_, Arc<Session>>) {
+    if !session.app_updating() {
+        app.exit(0);
+    }
 }
