@@ -11,10 +11,12 @@
     onVersions,
     navigationDisabled = false,
     updateFooter,
+    versionAction,
   }: {
     onDone: () => void;
     navigationDisabled?: boolean;
     updateFooter?: Snippet;
+    versionAction?: Snippet;
     /** Shift+Command on the button before it can be pressed: flash a test ROM. */
     onTestRom?: () => void;
     /** Shift+Command on the button once it can: pick a version to install. */
@@ -39,7 +41,7 @@
   }
 </script>
 
-<Frame>
+<Frame {versionAction}>
   {#snippet caption()}{checklist.stage}{/snippet}
 
   <h2>{checklist.intro}</h2>

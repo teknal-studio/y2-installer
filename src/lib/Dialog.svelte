@@ -33,6 +33,7 @@
 <style>
   .veil {
     position: fixed;
+    z-index: 2;
     inset: 0;
     background: rgb(11 11 18 / 0.78);
     display: grid;

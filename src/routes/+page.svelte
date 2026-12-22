@@ -61,17 +61,27 @@
   }
 </script>
 
+{#snippet updateVersion()}
+  <button class="link update-version" onclick={installAppUpdate}>
+    v{update?.version} available!{version ? ` You are on v${version}.` : ""} <span>Click to Update and restart</span>
+  </button>
+  {#if startError || update?.failed}
+    <div class="update-error" role="alert">App update failed. Try again.</div>
+  {/if}
+{/snippet}
+
 {#if screen === "checklist"}
   <Checklist
     onDone={() => enterSetup("logo")}
     onTestRom={() => enterSetup("testrom")}
     onVersions={() => enterSetup("versions")}
     navigationDisabled={updating || !update}
+    versionAction={!updating && update?.phase === "available" && !update.y2Running ? updateVersion : undefined}
   >
     {#snippet updateFooter()}
       {#if update?.y2Running}
         <div class="app-update" role="status">Y2 installation in progress…</div>
-      {:else if updating || update?.phase === "available" || update?.phase === "reopen"}
+      {:else if updating || update?.phase === "reopen"}
         <div class="app-update">
           {#if updating}
             <span role="status">
@@ -81,10 +91,6 @@
               {:else}Downloading update…
               {/if}
             </span>
-          {:else if update?.phase === "available"}
-            <span>v{update.version} available</span>
-            <button class="btn quiet" onclick={installAppUpdate}>Update &amp; Restart</button>
-            {#if startError || update.failed}<span role="alert">App update failed. Try again.</span>{/if}
           {:else}
             <span role="alert">Reopen the app to finish updating.</span>
           {/if}
@@ -154,7 +160,23 @@
     font-size: 13px;
   }
 
-  .app-update [role="alert"] {
-    width: 100%;
+  .update-version {
+    color: var(--paper);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: right;
+    text-decoration: none;
+  }
+
+  .update-version span {
+    display: block;
+    color: var(--aqua);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .update-error {
+    color: var(--quiet);
+    font-size: 13px;
   }
 </style>

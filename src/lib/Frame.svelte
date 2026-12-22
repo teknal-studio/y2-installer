@@ -16,6 +16,7 @@
     caption,
     children,
     foot,
+    versionAction,
   }: {
     logo?: string;
     logoAlt?: string;
@@ -25,6 +26,7 @@
     caption?: Snippet;
     children?: Snippet;
     foot?: Snippet;
+    versionAction?: Snippet;
   } = $props();
   const appVersion = getAppVersionContext();
   const version = $derived(appVersion());
@@ -41,7 +43,11 @@
     <div class="body">{@render children?.()}</div>
     <footer class="foot">
       {@render foot?.()}
-      {#if version}<small class="version">v{version}</small>{/if}
+      {#if versionAction}
+        <div class="version-action">{@render versionAction()}</div>
+      {:else if version}
+        <small class="version">v{version}</small>
+      {/if}
     </footer>
   </main>
 </div>
@@ -104,6 +110,11 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  .version-action {
+    margin-left: auto;
+    text-align: right;
   }
 
   .version {

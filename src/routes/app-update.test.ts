@@ -32,8 +32,9 @@ function publish(status: AppUpdateStatus) {
   nativeStatus = status;
   report(status);
 }
-const action = () => screen.queryByRole("button", { name: "Update & Restart" });
-const findAction = () => screen.findByRole("button", { name: "Update & Restart" });
+const updateAction = /Click to Update and restart/;
+const action = () => screen.queryByRole("button", { name: updateAction });
+const findAction = () => screen.findByRole("button", { name: updateAction });
 const checklistButton = () => screen.getByRole("button", { name: "I have everything" });
 const modifiers = { shiftKey: true, metaKey: true };
 
@@ -69,6 +70,8 @@ test("defers the result during setup and remembers it when returning to the chec
 test("reserves the flow synchronously and shows native update progress", async () => {
   render(Page);
   const button = await findAction();
+  expect(button).toHaveAccessibleName("v1.2.0 available! You are on v1.1.1. Click to Update and restart");
+  expect(screen.queryByText("v1.1.1")).toBeNull();
   const next = checklistButton();
   await tickChecklist();
 

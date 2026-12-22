@@ -66,6 +66,7 @@ pub fn check_at_launch(app: &AppHandle) -> tauri::Result<()> {
 
     if !cfg!(all(target_arch = "aarch64", not(debug_assertions)))
         || tauri::is_dev()
+        || running_bundle().is_none()
         || !app
             .config()
             .plugins
@@ -123,6 +124,7 @@ pub fn check_at_launch(app: &AppHandle) -> tauri::Result<()> {
 pub fn start_app_update(app: AppHandle) -> Result<(), &'static str> {
     #[cfg(target_os = "macos")]
     {
+        let bundle = running_bundle().ok_or("App updates require a packaged build")?;
         let session = app.state::<Arc<Session>>();
         // Acquire before taking the update or starting any asynchronous work.
         let reservation = session.reserve_app_update().ok_or("Installer is busy")?;
@@ -137,10 +139,6 @@ pub fn start_app_update(app: AppHandle) -> Result<(), &'static str> {
             update
         };
 
-        let bundle = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.ancestors().nth(3).map(ToOwned::to_owned))
-            .filter(|bundle| bundle.extension().is_some_and(|ext| ext == "app"));
         tauri::async_runtime::spawn(async move {
             let updates = app.state::<AppUpdates>();
             // Tauri's manifest request has a short timeout. The archive can take
@@ -205,12 +203,26 @@ async fn install_update(
 }
 
 #[cfg(target_os = "macos")]
-fn reopen_bundle(bundle: Option<std::path::PathBuf>) -> bool {
-    bundle.is_some_and(|bundle| {
-        std::process::Command::new("/usr/bin/open")
-            .arg("-n")
-            .arg(bundle)
-            .status()
-            .is_ok_and(|status| status.success())
-    })
+fn running_bundle() -> Option<std::path::PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    if macos.file_name()? == "MacOS"
+        && contents.file_name()? == "Contents"
+        && bundle.extension()? == "app"
+    {
+        Some(bundle.to_owned())
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn reopen_bundle(bundle: std::path::PathBuf) -> bool {
+    std::process::Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(bundle)
+        .status()
+        .is_ok_and(|status| status.success())
 }

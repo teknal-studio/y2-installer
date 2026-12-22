@@ -29,8 +29,9 @@ OUT="$ROOT/release"
 TAG="${RELEASE_TAG:-v$VERSION}"
 STEM="TEKNAL-STUDIO-Y2-Updater-$VERSION-apple-silicon"
 CONFIG_VERSION="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
-if [[ "$(uname -m)" != arm64 || "$VERSION" != "$CONFIG_VERSION" || "$TAG" != "v$VERSION" ]]; then
-  echo "Build on Apple silicon with matching Cargo, Tauri and release tag versions." >&2
+PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
+if [[ "$(uname -m)" != arm64 || "$VERSION" != "$CONFIG_VERSION" || "$VERSION" != "$PACKAGE_VERSION" || "$TAG" != "v$VERSION" ]]; then
+  echo "Build on Apple silicon with matching package, Cargo, Tauri and release tag versions." >&2
   exit 1
 fi
 
