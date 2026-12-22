@@ -1,66 +1,55 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
-import { beforeEach, expect, test, vi } from "vitest";
-import { checkAppUpdate, restartApp } from "./app-update";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { idleAppUpdate, startAppUpdate, watchAppUpdate } from "./app-update";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: vi.fn() }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
-vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.useFakeTimers();
   vi.mocked(isTauri).mockReturnValue(true);
-  vi.mocked(invoke).mockResolvedValue(true);
 });
 
-test("skips browser previews and native builds without updater support", async () => {
-  vi.mocked(isTauri).mockReturnValueOnce(false);
-  await expect(checkAppUpdate()).resolves.toBeNull();
+afterEach(() => vi.useRealTimers());
+
+test("skips native IPC in browser previews", () => {
+  vi.mocked(isTauri).mockReturnValue(false);
+  const status = vi.fn();
+  watchAppUpdate(status)();
+  expect(status).toHaveBeenCalledWith(idleAppUpdate);
   expect(invoke).not.toHaveBeenCalled();
-
-  vi.mocked(invoke).mockResolvedValueOnce(false);
-  await expect(checkAppUpdate()).resolves.toBeNull();
-  expect(check).not.toHaveBeenCalled();
 });
 
-test("uses a finite check timeout and hides an unavailable update", async () => {
-  vi.mocked(check).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error());
-  await expect(checkAppUpdate()).resolves.toBeNull();
-  await expect(checkAppUpdate()).resolves.toBeNull();
-  const timeout = vi.mocked(check).mock.calls[0][0]?.timeout;
-  expect(timeout).toBeGreaterThan(0);
-  expect(Number.isFinite(timeout)).toBe(true);
+test("a new webview observes the existing native update without starting another", async () => {
+  const downloading = { ...idleAppUpdate, phase: "downloading", progress: 30 };
+  vi.mocked(invoke).mockResolvedValue(downloading);
+  const first = vi.fn();
+  const second = vi.fn();
+  const stop = watchAppUpdate(first);
+  stop();
+  const stopSecond = watchAppUpdate(second);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenLastCalledWith(downloading);
+  expect(vi.mocked(invoke).mock.calls.every(([name]) => name === "app_update_status")).toBe(true);
+  stopSecond();
+  const reads = vi.mocked(invoke).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(250);
+  expect(invoke).toHaveBeenCalledTimes(reads);
 });
 
-test.each([
-  { length: undefined, expected: [null, null, null] },
-  { length: 100, expected: [0, 40, 100] },
-])("reports progress for content length $length and delegates verified installation", async ({ length, expected }) => {
-  const close = vi.fn();
-  const downloadAndInstall = vi.fn(async (emit: (event: DownloadEvent) => void) => {
-    emit({ event: "Started", data: { contentLength: length } });
-    emit({ event: "Progress", data: { chunkLength: 40 } });
-    emit({ event: "Progress", data: { chunkLength: 70 } });
-  });
-  vi.mocked(check).mockResolvedValue({ version: "1.2.0", downloadAndInstall, close } as unknown as Update);
-
-  const update = (await checkAppUpdate())!;
-  const progress = vi.fn();
-  expect(update.version).toBe("1.2.0");
-  await update.install(progress);
-  expect(progress.mock.calls.flat()).toEqual(expected);
-  await update.close();
-  expect(close).toHaveBeenCalledOnce();
+test("leaves the checklist usable when native status is initially unavailable", async () => {
+  vi.mocked(invoke).mockRejectedValueOnce(new Error());
+  const status = vi.fn();
+  const stop = watchAppUpdate(status);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status).toHaveBeenCalledWith(idleAppUpdate);
+  stop();
 });
 
-test("propagates installation failure and delegates restart", async () => {
-  const failure = new Error("install failed");
-  vi.mocked(check).mockResolvedValue({
-    version: "1.2.0",
-    downloadAndInstall: vi.fn().mockRejectedValue(failure),
-  } as unknown as Update);
-  await expect((await checkAppUpdate())!.install(vi.fn())).rejects.toBe(failure);
-  await restartApp();
-  expect(relaunch).toHaveBeenCalledOnce();
+test("requests a native update and propagates a refused reservation", async () => {
+  const error = new Error("Installer is busy");
+  vi.mocked(invoke).mockRejectedValue(error);
+  await expect(startAppUpdate()).rejects.toBe(error);
+  expect(invoke).toHaveBeenCalledWith("start_app_update");
 });

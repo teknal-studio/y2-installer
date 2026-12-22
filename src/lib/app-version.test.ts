@@ -6,7 +6,16 @@ import Page from "../routes/+page.svelte";
 import { readAppVersion } from "./app-version";
 
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
-vi.mock("./app-update", () => ({ checkAppUpdate: vi.fn(async () => null) }));
+vi.mock("./app-update", async (original) => {
+  const actual = await original<typeof import("./app-update")>();
+  return {
+    ...actual,
+    watchAppUpdate: (receive: (status: typeof actual.idleAppUpdate) => void) => {
+      receive(actual.idleAppUpdate);
+      return () => {};
+    },
+  };
+});
 vi.mock("./api", () => ({ onFileDrop: vi.fn(async () => () => {}) }));
 
 beforeEach(() => vi.resetAllMocks());

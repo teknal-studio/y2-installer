@@ -1,5 +1,6 @@
 //! TEKNAL STUDIO Y2 Updater: installs y2-rekordbox-player on an Innioasis Y2.
 
+mod app_update;
 pub mod assemble;
 pub mod commands;
 pub mod error;
@@ -13,27 +14,6 @@ pub mod splash;
 
 pub const APP_NAME: &str = "TEKNAL STUDIO Y2 Updater";
 
-#[tauri::command]
-fn app_update_enabled(app: tauri::AppHandle) -> bool {
-    updater_configured(&app)
-}
-
-fn updater_configured(app: &tauri::AppHandle) -> bool {
-    cfg!(all(
-        target_os = "macos",
-        target_arch = "aarch64",
-        not(debug_assertions)
-    )) && !tauri::is_dev()
-        && app
-            .config()
-            .plugins
-            .0
-            .get("updater")
-            .and_then(|config| config.get("pubkey"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|key| !key.trim().is_empty())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     use std::sync::Arc;
@@ -46,8 +26,10 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(install::Session::new()))
+        .manage(app_update::AppUpdates::default())
         .invoke_handler(tauri::generate_handler![
-            app_update_enabled,
+            app_update::app_update_status,
+            app_update::start_app_update,
             commands::check_logo,
             commands::install,
             commands::flash_zip,
@@ -63,11 +45,7 @@ pub fn run() {
         // Mac, with no chance to ask first, and Cmd+Q goes with it.
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            if updater_configured(app.handle()) {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
-                app.handle().plugin(tauri_plugin_process::init())?;
-            }
+            app_update::check_at_launch(app.handle())?;
 
             let quit = MenuItemBuilder::with_id(QUIT, format!("Quit {APP_NAME}"))
                 .accelerator("CmdOrCtrl+Q")
@@ -90,7 +68,11 @@ pub fn run() {
         })
         .on_menu_event(|app, event| {
             if event.id().as_ref() == QUIT {
-                if app.state::<Arc<install::Session>>().can_quit() {
+                let session = app.state::<Arc<install::Session>>();
+                if session.app_updating() {
+                    return;
+                }
+                if session.can_quit() {
                     app.exit(0);
                 } else {
                     let _ = app.emit(commands::QUIT_ASKED, ());
@@ -99,11 +81,14 @@ pub fn run() {
         })
         // Closing the window while the player is being written: don't, ask.
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && !window.state::<Arc<install::Session>>().can_quit()
-            {
-                api.prevent_close();
-                let _ = window.emit(commands::QUIT_ASKED, ());
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let session = window.state::<Arc<install::Session>>();
+                if session.app_updating() {
+                    api.prevent_close();
+                } else if !session.can_quit() {
+                    api.prevent_close();
+                    let _ = window.emit(commands::QUIT_ASKED, ());
+                }
             }
         })
         .build(tauri::generate_context!())
@@ -115,9 +100,14 @@ pub fn run() {
     app.run(|app, event| match event {
         RunEvent::ExitRequested {
             api, code: None, ..
-        } if !app.state::<Arc<install::Session>>().can_quit() => {
-            api.prevent_exit();
-            let _ = app.emit(commands::QUIT_ASKED, ());
+        } => {
+            let session = app.state::<Arc<install::Session>>();
+            if session.app_updating() {
+                api.prevent_exit();
+            } else if !session.can_quit() {
+                api.prevent_exit();
+                let _ = app.emit(commands::QUIT_ASKED, ());
+            }
         }
         // Leaving: a flasher still waiting for a player goes too. One that
         // is writing is left to finish.

@@ -1,16 +1,19 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { flushSync } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
-import { checkAppUpdate, restartApp } from "$lib/app-update";
+import { idleAppUpdate, startAppUpdate, watchAppUpdate, type AppUpdateStatus } from "$lib/app-update";
 import * as api from "$lib/api";
-import type { AppUpdate } from "$lib/app-update";
 import Page from "./+page.svelte";
 
 vi.mock("$lib/app-version", async (original) => ({
   ...await original<typeof import("$lib/app-version")>(),
   readAppVersion: vi.fn(async () => "1.1.1"),
 }));
-vi.mock("$lib/app-update", () => ({ checkAppUpdate: vi.fn(), restartApp: vi.fn() }));
+vi.mock("$lib/app-update", async (original) => ({
+  ...await original<typeof import("$lib/app-update")>(),
+  watchAppUpdate: vi.fn(),
+  startAppUpdate: vi.fn(),
+}));
 vi.mock("$lib/api", () => ({
   onFileDrop: vi.fn(async () => () => {}),
   chooseZip: vi.fn(async () => "test.zip"),
@@ -21,7 +24,14 @@ vi.mock("$lib/api", () => ({
   onQuitAsked: vi.fn(async () => () => {}),
 }));
 
-const update = { version: "1.2.0", install: vi.fn<AppUpdate["install"]>(), close: vi.fn(async () => {}) };
+const available: AppUpdateStatus = { ...idleAppUpdate, phase: "available", version: "1.2.0" };
+let nativeStatus: AppUpdateStatus;
+let report: (status: AppUpdateStatus) => void;
+
+function publish(status: AppUpdateStatus) {
+  nativeStatus = status;
+  report(status);
+}
 const action = () => screen.queryByRole("button", { name: "Update & Restart" });
 const findAction = () => screen.findByRole("button", { name: "Update & Restart" });
 const checklistButton = () => screen.getByRole("button", { name: "I have everything" });
@@ -33,26 +43,30 @@ async function tickChecklist() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(checkAppUpdate).mockResolvedValue(update);
+  nativeStatus = available;
+  vi.mocked(watchAppUpdate).mockImplementation((receive) => {
+    report = receive;
+    receive(nativeStatus);
+    return () => {};
+  });
+  vi.mocked(startAppUpdate).mockImplementation(async () => {
+    publish({ ...available, phase: "downloading", attempt: nativeStatus.attempt + 1 });
+  });
 });
 
 test("defers the result during setup and remembers it when returning to the checklist", async () => {
-  let finish!: (value: AppUpdate) => void;
-  vi.mocked(checkAppUpdate).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  nativeStatus = { ...idleAppUpdate, phase: "checking" };
   render(Page);
   expect(action()).toBeNull();
   await fireEvent.click(checklistButton().parentElement!, modifiers);
-  finish(update);
+  publish(available);
   await Promise.resolve();
   expect(action()).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: /back/i }));
   expect(await findAction()).toBeInTheDocument();
-  expect(checkAppUpdate).toHaveBeenCalledOnce();
 });
 
-test("reserves the flow synchronously and restarts only after installation", async () => {
-  let finish!: () => void;
-  update.install.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+test("reserves the flow synchronously and shows native update progress", async () => {
   render(Page);
   const button = await findAction();
   const next = checklistButton();
@@ -64,42 +78,42 @@ test("reserves the flow synchronously and restarts only after installation", asy
   next.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   flushSync();
   expect(checklistButton()).toBeDisabled();
-  expect(update.install).toHaveBeenCalledOnce();
+  expect(startAppUpdate).toHaveBeenCalledOnce();
   expect(api.install).not.toHaveBeenCalled();
   expect(api.flashZip).not.toHaveBeenCalled();
-  expect(restartApp).not.toHaveBeenCalled();
-  finish();
-  await waitFor(() => expect(restartApp).toHaveBeenCalledOnce());
-  expect(update.close).toHaveBeenCalledOnce();
+  publish({ ...nativeStatus, progress: 40 });
+  expect(await screen.findByText(/Downloading update… 40%/)).toBeInTheDocument();
+  publish({ ...nativeStatus, phase: "restarting" });
+  expect(await screen.findByText("Restarting…")).toBeInTheDocument();
 });
 
 test("installation failure offers a retry and restores normal navigation", async () => {
-  update.install.mockRejectedValueOnce(new Error());
   render(Page);
   await fireEvent.click(await findAction());
+  publish({ ...available, attempt: 1, failed: true });
   expect(await screen.findByRole("alert")).toHaveTextContent(/try again/i);
   expect(action()).toBeEnabled();
+  await fireEvent.click(action()!);
+  expect(startAppUpdate).toHaveBeenCalledTimes(2);
+  publish({ ...available, attempt: 2, failed: true });
   await tickChecklist();
   await fireEvent.click(checklistButton());
   expect(screen.getByRole("button", { name: "Install on my Y2" })).toBeInTheDocument();
   expect(action()).toBeNull();
-  expect(restartApp).not.toHaveBeenCalled();
 });
 
 test("failed relaunch gives reopen guidance and discards the install action", async () => {
-  update.install.mockResolvedValueOnce(undefined);
-  vi.mocked(restartApp).mockRejectedValueOnce(new Error());
   render(Page);
   const button = await findAction();
   await fireEvent.click(button);
+  publish({ ...idleAppUpdate, phase: "reopen", attempt: 1 });
   expect(await screen.findByRole("alert")).toHaveTextContent("Reopen the app to finish updating.");
   expect(action()).toBeNull();
   await fireEvent.click(button);
-  expect(update.install).toHaveBeenCalledOnce();
+  expect(startAppUpdate).toHaveBeenCalledOnce();
 });
 
 test("blocks the hidden ROM door while a desktop update is reserved", async () => {
-  update.install.mockReturnValue(new Promise(() => {}));
   render(Page);
   (await findAction()).click();
   await fireEvent.click(checklistButton().parentElement!, modifiers);
@@ -110,8 +124,7 @@ test("blocks the hidden ROM door while a desktop update is reserved", async () =
 test.each(["normal", "selected firmware", "test ROM"])(
   "preserves version and defers the app update through %s installation and completion",
   async (path) => {
-    let finishCheck!: (value: AppUpdate) => void;
-    vi.mocked(checkAppUpdate).mockReturnValue(new Promise((resolve) => (finishCheck = resolve)));
+    nativeStatus = { ...idleAppUpdate, phase: "checking" };
     vi.mocked(api.releases).mockResolvedValue([{
       tag: "v3.0.0",
       name: "Firmware",
@@ -139,7 +152,7 @@ test.each(["normal", "selected firmware", "test ROM"])(
       await waitFor(() => expect(api.install).toHaveBeenCalledWith(null, path === "normal" ? null : "v3.0.0"));
     }
 
-    finishCheck(update);
+    publish(available);
     await Promise.resolve();
     expect(screen.getByText("v1.1.1")).toBeInTheDocument();
     expect(action()).toBeNull();
@@ -151,15 +164,30 @@ test.each(["normal", "selected firmware", "test ROM"])(
     await fireEvent.click(screen.getByRole("button", { name: "Flash another device" }));
     if (path !== "normal") await fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await findAction()).toBeInTheDocument();
-    expect(checkAppUpdate).toHaveBeenCalledOnce();
   },
 );
 
-test("releases an update returned after the route unmounts", async () => {
-  let finish!: (value: AppUpdate) => void;
-  vi.mocked(checkAppUpdate).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+test("a reloaded checklist hides the offer while native Y2 work owns the session", async () => {
   const { unmount } = render(Page);
+  await findAction();
+  publish({ ...available, y2Running: true });
   unmount();
-  finish(update);
-  await waitFor(() => expect(update.close).toHaveBeenCalledOnce());
+  render(Page);
+  expect(await screen.findByText("Y2 installation in progress…")).toBeInTheDocument();
+  expect(action()).toBeNull();
+  publish(available);
+  expect(await findAction()).toBeInTheDocument();
+});
+
+test("a reloaded checklist keeps navigation disabled during a native app update", async () => {
+  const { unmount } = render(Page);
+  await fireEvent.click(await findAction());
+  unmount();
+  render(Page);
+  await tickChecklist();
+  expect(checklistButton()).toBeDisabled();
+  expect(action()).toBeNull();
+  expect(await screen.findByText("Downloading update…")).toBeInTheDocument();
+  publish({ ...available, attempt: 1, failed: true });
+  expect(await findAction()).toBeEnabled();
 });

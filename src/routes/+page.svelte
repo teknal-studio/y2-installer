@@ -2,7 +2,7 @@
   import "$lib/tokens.css";
   import { onMount } from "svelte";
   import { readAppVersion, setAppVersionContext } from "$lib/app-version";
-  import { checkAppUpdate, restartApp, type AppUpdate } from "$lib/app-update";
+  import { startAppUpdate, watchAppUpdate, type AppUpdateStatus } from "$lib/app-update";
   import Checklist from "$lib/Checklist.svelte";
   import Installing from "$lib/Installing.svelte";
   import LogoStep from "$lib/LogoStep.svelte";
@@ -16,62 +16,48 @@
   /** From the hidden doors: a version picked by hand, or a ROM zip to write as it is. */
   let tag: string | null = $state(null);
   let zip: string | null = $state(null);
-  let update: AppUpdate | null = $state.raw(null);
-  let updating = $state(false);
-  let progress: number | null = $state(null);
-  let updateError = $state("");
-  let mounted = false;
+  let update: AppUpdateStatus | null = $state.raw(null);
+  let startingAttempt: number | null = $state(null);
+  let startError = $state(false);
+  let updating = $derived.by(() => {
+    const phase = update?.phase;
+    return startingAttempt !== null || phase === "downloading" ||
+      phase === "installing" || phase === "restarting";
+  });
 
   let version: string | null = $state(null);
   setAppVersionContext(() => version);
 
-  function closeUpdate(pending: AppUpdate) {
-    void pending.close().catch(() => {});
-  }
-
   onMount(() => {
-    mounted = true;
+    let mounted = true;
     void readAppVersion().then((installed) => {
       if (mounted) version = installed;
     });
-    void checkAppUpdate().then((pending) => {
-      if (mounted) update = pending;
-      else if (pending) closeUpdate(pending);
+    const unwatch = watchAppUpdate((status) => {
+      // Ignore an available snapshot read before the start command takes effect.
+      if (startingAttempt !== null && status.attempt > startingAttempt) startingAttempt = null;
+      update = status;
     });
     return () => {
       mounted = false;
-      if (update && !updating) closeUpdate(update);
+      unwatch();
     };
   });
 
   async function installAppUpdate() {
-    const pending = update;
-    if (!pending || screen !== "checklist" || updating) return;
-
-    updating = true;
-    updateError = "";
-    progress = null;
+    if (update?.phase !== "available" || update.y2Running || screen !== "checklist" || updating) return;
+    startingAttempt = update.attempt;
+    startError = false;
     try {
-      await pending.install((percent) => (progress = percent));
+      await startAppUpdate();
     } catch {
-      if (!mounted) closeUpdate(pending);
-      updateError = "App update failed. Try again.";
-      updating = false;
-      return;
-    }
-
-    update = null;
-    closeUpdate(pending);
-    try {
-      await restartApp();
-    } catch {
-      updateError = "Reopen the app to finish updating.";
-      updating = false;
+      startError = true;
+      startingAttempt = null;
     }
   }
 
   function enterSetup(next: "logo" | "testrom" | "versions") {
-    if (screen === "checklist" && !updating) screen = next;
+    if (screen === "checklist" && !updating && update) screen = next;
   }
 </script>
 
@@ -80,25 +66,27 @@
     onDone={() => enterSetup("logo")}
     onTestRom={() => enterSetup("testrom")}
     onVersions={() => enterSetup("versions")}
-    navigationDisabled={updating}
+    navigationDisabled={updating || !update}
   >
     {#snippet updateFooter()}
-      {#if update || updating || updateError}
+      {#if update?.y2Running}
+        <div class="app-update" role="status">Y2 installation in progress…</div>
+      {:else if updating || update?.phase === "available" || update?.phase === "reopen"}
         <div class="app-update">
           {#if updating}
             <span role="status">
-              {#if !update}Restarting…
-              {:else if progress === 100}Installing update…
-              {:else if progress === null}Downloading update…
-              {:else}Downloading update… {progress}%
+              {#if update?.phase === "restarting"}Restarting…
+              {:else if update?.phase === "installing"}Installing update…
+              {:else if startingAttempt === null && update?.progress != null}Downloading update… {update.progress}%
+              {:else}Downloading update…
               {/if}
             </span>
+          {:else if update?.phase === "available"}
+            <span>v{update.version} available</span>
+            <button class="btn quiet" onclick={installAppUpdate}>Update &amp; Restart</button>
+            {#if startError || update.failed}<span role="alert">App update failed. Try again.</span>{/if}
           {:else}
-            {#if update}
-              <span>v{update.version} available</span>
-              <button class="btn quiet" onclick={installAppUpdate}>Update &amp; Restart</button>
-            {/if}
-            {#if updateError}<span role="alert">{updateError}</span>{/if}
+            <span role="alert">Reopen the app to finish updating.</span>
           {/if}
         </div>
       {/if}

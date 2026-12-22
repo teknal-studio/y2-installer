@@ -563,6 +563,9 @@ async fn a_new_install_replaces_one_waiting_for_the_go_ahead() {
     });
     w.until(&Event::Ready).await;
 
+    assert!(w.session.y2_running());
+    assert!(w.session.reserve_app_update().is_none());
+
     // the new screen's install: this one is answered
     w.hold_at_ready.store(false, Ordering::SeqCst);
     w.run(w.options(), &flasher).await.unwrap();
@@ -575,6 +578,30 @@ async fn a_new_install_replaces_one_waiting_for_the_go_ahead() {
     assert_eq!(flasher.flashes.lock().unwrap().len(), 1, "the one that gave way flashed nothing");
     assert!(w.session.can_quit());
     // and the session is free again
+    w.run(w.options(), &flasher).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn native_update_reservation_blocks_both_y2_paths_from_a_new_view() {
+    let w = World::new();
+    let flasher = w.recorder(good_run());
+    let update = w.session.reserve_app_update().unwrap();
+    let reloaded_session = Arc::clone(&w.session);
+
+    assert!(reloaded_session.app_updating());
+    assert!(reloaded_session.reserve_app_update().is_none());
+    assert!(matches!(
+        w.run(w.options(), &flasher).await,
+        Err(Error::AlreadyRunning)
+    ));
+    assert!(matches!(
+        flash_zip(
+            &reloaded_session, w.options(), &flasher, Path::new("unused.zip"), &|_| {}
+        ).await,
+        Err(Error::AlreadyRunning)
+    ));
+    assert!(w.events().is_empty());
+    drop(update);
     w.run(w.options(), &flasher).await.unwrap();
 }
 
