@@ -13,6 +13,27 @@ pub mod splash;
 
 pub const APP_NAME: &str = "TEKNAL STUDIO Y2 Updater";
 
+#[tauri::command]
+fn app_update_enabled(app: tauri::AppHandle) -> bool {
+    updater_configured(&app)
+}
+
+fn updater_configured(app: &tauri::AppHandle) -> bool {
+    cfg!(all(
+        target_os = "macos",
+        target_arch = "aarch64",
+        not(debug_assertions)
+    )) && !tauri::is_dev()
+        && app
+            .config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|config| config.get("pubkey"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| !key.trim().is_empty())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     use std::sync::Arc;
@@ -22,9 +43,11 @@ pub fn run() {
     /// The id of our own Quit item in the menu.
     const QUIT: &str = "quit";
 
-    let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init())
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(install::Session::new()))
         .invoke_handler(tauri::generate_handler![
+            app_update_enabled,
             commands::check_logo,
             commands::install,
             commands::flash_zip,
@@ -39,6 +62,13 @@ pub fn run() {
         // Our own Quit item. The ready-made one ends the app at once on a
         // Mac, with no chance to ask first, and Cmd+Q goes with it.
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if updater_configured(app.handle()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
+
             let quit = MenuItemBuilder::with_id(QUIT, format!("Quit {APP_NAME}"))
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?;
@@ -51,7 +81,10 @@ pub fn run() {
                 .separator()
                 .item(&quit)
                 .build()?;
-            let window = SubmenuBuilder::new(app, "Window").minimize().close_window().build()?;
+            let window = SubmenuBuilder::new(app, "Window")
+                .minimize()
+                .close_window()
+                .build()?;
             app.set_menu(MenuBuilder::new(app).items(&[&about, &window]).build()?)?;
             Ok(())
         })
@@ -80,9 +113,9 @@ pub fn run() {
     // exit with a code, which is let through. Quit from the Dock can't be
     // held back at all.
     app.run(|app, event| match event {
-        RunEvent::ExitRequested { api, code: None, .. }
-            if !app.state::<Arc<install::Session>>().can_quit() =>
-        {
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } if !app.state::<Arc<install::Session>>().can_quit() => {
             api.prevent_exit();
             let _ = app.emit(commands::QUIT_ASKED, ());
         }

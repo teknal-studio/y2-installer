@@ -1,6 +1,7 @@
 <script lang="ts">
   // Screen 1: what you need. Nothing else can happen until the four
   // required things are ticked.
+  import type { Snippet } from "svelte";
   import { checklist } from "./copy";
   import Frame from "./Frame.svelte";
 
@@ -8,8 +9,12 @@
     onDone,
     onTestRom,
     onVersions,
+    navigationDisabled = false,
+    updateFooter,
   }: {
     onDone: () => void;
+    navigationDisabled?: boolean;
+    updateFooter?: Snippet;
     /** Shift+Command on the button before it can be pressed: flash a test ROM. */
     onTestRom?: () => void;
     /** Shift+Command on the button once it can: pick a version to install. */
@@ -23,13 +28,14 @@
   const secret = (click: MouseEvent) => click.metaKey && click.shiftKey;
 
   function press(click: MouseEvent) {
+    if (navigationDisabled) return;
     if (secret(click) && onVersions) onVersions();
     else onDone();
   }
 
   /** A button that can't be pressed lets the click through to here. */
   function pressAround(click: MouseEvent) {
-    if (!ready && secret(click)) onTestRom?.();
+    if (!navigationDisabled && !ready && secret(click)) onTestRom?.();
   }
 </script>
 
@@ -41,7 +47,7 @@
     {#each checklist.items as item (item.id)}
       <li>
         <label>
-          <input type="checkbox" bind:checked={ticked[item.id]} />
+          <input type="checkbox" bind:checked={ticked[item.id]} disabled={navigationDisabled} />
           <span class="words">
             <b>{item.title}</b>
             {#each item.notes as note}
@@ -57,8 +63,9 @@
     <!-- Two doors for testing, for the mouse only and on purpose unmarked. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <span class="around" onclick={pressAround}>
-      <button class="btn" disabled={!ready} onclick={press}>{checklist.button}</button>
+      <button class="btn" disabled={!ready || navigationDisabled} onclick={press}>{checklist.button}</button>
     </span>
+    {@render updateFooter?.()}
   {/snippet}
 </Frame>
 
