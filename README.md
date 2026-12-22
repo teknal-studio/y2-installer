@@ -4,9 +4,6 @@
 
 A desktop app for Mac and Windows that installs [y2-rekordbox-player](https://github.com/teknal-studio/y2-rekordbox-player) on an Innioasis Y2, with no terminal and no other tools to find.
 
-> [!WARNING]
-> **The app can't install anything yet.** It is being built: so far it opens an empty window. For now, install the ROM by following the [y2-rekordbox-player README](https://github.com/teknal-studio/y2-rekordbox-player#install).
-
 ## What it will do
 
 - **Install the ROM on a fresh Y2**, start to finish, inside one app.
