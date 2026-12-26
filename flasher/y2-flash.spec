@@ -58,6 +58,8 @@ def mtkclient_runtime_imports():
 def mtkclient_datas():
     out = []
     skip_dirs = {"Windows", "gui", "__pycache__"}
+    if sys.platform == "win32":
+        skip_dirs.add("Darwin")
     for path in MTK_PACKAGE.rglob("*"):
         if not path.is_file():
             continue
@@ -71,8 +73,16 @@ def mtkclient_datas():
 
 datas = mtkclient_datas() + collect_data_files("libusb_package")
 
-LIBUSB = MTK_PACKAGE / "Darwin" / "libusb-1.0.dylib"
-binaries = [(str(LIBUSB), ".")] if LIBUSB.exists() else []
+if sys.platform == "win32":
+    # The pinned engine checks the PyInstaller bundle root for this DLL.
+    # The parallel arm64 and libusb32 copies are for other architectures.
+    LIBUSB = MTK_PACKAGE / "Windows" / "libusb-1.0.dll"
+    if not LIBUSB.is_file():
+        raise FileNotFoundError(LIBUSB)
+    binaries = [(str(LIBUSB), ".")]
+else:
+    LIBUSB = MTK_PACKAGE / "Darwin" / "libusb-1.0.dylib"
+    binaries = [(str(LIBUSB), ".")] if LIBUSB.exists() else []
 
 hiddenimports = (
     collect_submodules("Cryptodome")

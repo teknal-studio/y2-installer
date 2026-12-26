@@ -13,6 +13,10 @@ use crate::error::Error;
 mod mac;
 #[cfg(unix)]
 pub use mac::MacFlasher;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{Stopper, WindowsFlasher};
 
 /// The chip in the Y2, as the flasher wants it named.
 pub const PLATFORM: &str = "MT6582";
@@ -24,8 +28,10 @@ const SUCCESS: &str = "FLASH_OK";
 /// quitting while the flasher still waits for a player. It holds the
 /// flasher's process group while one runs, and nothing otherwise.
 #[derive(Clone, Default)]
+#[cfg(not(windows))]
 pub struct Stopper(std::sync::Arc<std::sync::Mutex<Option<i32>>>);
 
+#[cfg(not(windows))]
 impl Stopper {
     /// Stop the flasher and everything it started, now. Does nothing when
     /// none is running. Never call this while the player is being written.
@@ -183,6 +189,11 @@ pub fn is_busy_name(name: &str) -> bool {
 }
 
 pub trait Flasher: Send + Sync {
+    /// A previous helper may still be writing from the shared scratch files.
+    fn check_available(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Programs running now that should be quit before flashing.
     fn busy_programs(&self) -> Vec<BusyProgram>;
 

@@ -103,7 +103,19 @@ pub fn free_space(path: &Path) -> io::Result<u64> {
     Ok(stat.f_bavail as u64 * stat.f_frsize as u64)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn free_space(path: &Path) -> io::Result<u64> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let path = fs::canonicalize(path)?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut available = 0;
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, null_mut(), null_mut()) };
+    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(available) }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn free_space(_path: &Path) -> io::Result<u64> {
     Ok(u64::MAX)
 }
@@ -148,6 +160,8 @@ pub struct Session {
     give_way: Notify,
     /// How to stop the flasher, while one runs.
     flasher: std::sync::Mutex<Option<crate::flasher::Stopper>>,
+    #[cfg(windows)]
+    closing: AtomicBool,
 }
 
 impl Session {
@@ -181,6 +195,10 @@ impl Session {
     }
 
     async fn reserve_y2(&self) -> Result<Running<'_>, Error> {
+        #[cfg(windows)]
+        if self.background_exit_pending() {
+            return Err(Error::AlreadyRunning);
+        }
         match self.reserve(Y2_INSTALL) {
             Ok(_) => {}
             Err(Y2_INSTALL) if take_over(self).await => {}
@@ -195,12 +213,35 @@ impl Session {
     pub fn stop_waiting_flasher(&self) -> bool {
         let flasher = self.flasher.lock().unwrap_or_else(|e| e.into_inner());
         match (&*flasher, self.can_quit()) {
+            #[cfg(windows)]
+            (Some(stopper), true) => stopper.cancel_waiting(),
+            #[cfg(not(windows))]
             (Some(stopper), true) => {
                 stopper.stop();
                 true
             }
             _ => false,
         }
+    }
+
+    #[cfg(windows)]
+    pub fn prepare_exit(&self) -> bool {
+        let flasher = self.flasher.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.can_quit() || flasher.as_ref().is_some_and(|stopper| !stopper.cancel_waiting()) {
+            return false;
+        }
+        self.closing.store(true, Ordering::SeqCst);
+        true
+    }
+
+    #[cfg(windows)]
+    pub fn request_background_exit(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+    }
+
+    #[cfg(windows)]
+    pub fn background_exit_pending(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
     }
 
     /// The user said to quit the programs named in `Event::Busy` and go on.
@@ -236,9 +277,11 @@ impl Drop for AppUpdateReservation {
     }
 }
 
-/// Keeps the Mac awake while it lives.
+/// Keeps the system awake for the lifetime of an install.
+#[cfg(not(windows))]
 struct Awake(Option<std::process::Child>);
 
+#[cfg(not(windows))]
 impl Awake {
     fn start() -> Awake {
         #[cfg(target_os = "macos")]
@@ -253,11 +296,57 @@ impl Awake {
     }
 }
 
+#[cfg(not(windows))]
 impl Drop for Awake {
     fn drop(&mut self) {
         if let Some(child) = &mut self.0 {
             let _ = child.kill();
             let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(windows)]
+struct Awake(Option<std::os::windows::io::OwnedHandle>);
+
+#[cfg(windows)]
+impl Awake {
+    fn start() -> Self {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::{
+            Foundation::INVALID_HANDLE_VALUE,
+            System::{
+                Power::{PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest},
+                Threading::{
+                    POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
+                },
+            },
+        };
+
+        let mut reason: Vec<u16> = "Installing on your Y2".encode_utf16().chain([0]).collect();
+        let context = REASON_CONTEXT {
+            Version: 0,
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 { SimpleReasonString: reason.as_mut_ptr() },
+        };
+        let request = unsafe { PowerCreateRequest(&context) };
+        if request.is_null() || request == INVALID_HANDLE_VALUE {
+            return Self(None);
+        }
+        let handle = unsafe { OwnedHandle::from_raw_handle(request) };
+        let ok = unsafe { PowerSetRequest(handle.as_raw_handle(), PowerRequestSystemRequired) };
+        Self((ok != 0).then_some(handle))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Awake {
+    fn drop(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Power::{PowerClearRequest, PowerRequestSystemRequired};
+
+        if let Some(request) = &self.0 {
+            unsafe { PowerClearRequest(request.as_raw_handle(), PowerRequestSystemRequired) };
         }
     }
 }
@@ -443,7 +532,14 @@ async fn write(
     }
 
     on(Event::Started(Step::Connect));
-    *session.flasher.lock().unwrap_or_else(|e| e.into_inner()) = Some(flasher.stopper());
+    {
+        let mut stopper = session.flasher.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(windows)]
+        if session.background_exit_pending() {
+            return Ok(End::GaveWay);
+        }
+        *stopper = Some(flasher.stopper());
+    }
     let mut found = false;
     let flashed = block_in_place(|| {
         flasher.flash(flash_dir, scatter, opts.wait, &mut |event| {
@@ -525,11 +621,27 @@ async fn run_zip(
 /// the cache and the files to flash, and would pull them out from under the
 /// first. The lock goes when the file is dropped, or when the app dies.
 fn lock_installs(cache: &Path) -> Result<fs::File, Error> {
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(cache.join("install.lock"))?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+        // The NSIS hooks use the same exclusive open. The lock sits beside
+        // the cache so removing application data can delete the entire cache.
+        let mut path = cache.as_os_str().to_os_string();
+        path.push(".install.lock");
+        return match options.share_mode(0).open(path) {
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => {
+                Err(Error::OtherFlasher)
+            }
+            result => result.map_err(Error::Io),
+        };
+    }
+    #[cfg(not(windows))]
+    let file = options.open(cache.join("install.lock"))?;
+    #[cfg(not(windows))]
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(fs::TryLockError::WouldBlock) => Err(Error::AlreadyRunning),
@@ -597,6 +709,7 @@ async fn clear_the_way(
     flasher: &dyn Flasher,
     on: &(dyn Fn(Event) + Sync),
 ) -> Result<(), Error> {
+    block_in_place(|| flasher.check_available())?;
     for _ask in 0..2 {
         let busy = block_in_place(|| flasher.busy_programs());
         if busy.is_empty() {

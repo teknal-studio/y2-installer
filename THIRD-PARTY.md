@@ -19,6 +19,8 @@ built from other people's work. `flasher/README.md` says how it is built.
 | PyInstaller bootloader | GPL-2.0-or-later with an exception for bundled programs | <https://github.com/pyinstaller/pyinstaller> |
 
 Exact versions are in `flasher/requirements.txt` and `flasher/PIN`.
+The Windows x64 bundle includes the user-mode `libusb-1.0.dll` from
+`vendor/mtkclient/mtkclient/Windows` at that pin.
 
 The app's two typefaces ship inside it:
 

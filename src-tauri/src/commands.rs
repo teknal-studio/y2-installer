@@ -7,17 +7,20 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{Error, Failure};
 use crate::fetch::{self, Release, KIT_BASE, RELEASES_API};
-use crate::flasher::{Flasher, MacFlasher};
+use crate::flasher::Flasher;
+#[cfg(unix)]
+use crate::flasher::MacFlasher as NativeFlasher;
+#[cfg(windows)]
+use crate::flasher::WindowsFlasher as NativeFlasher;
 use crate::install::{self, Dirs, Event, KitSource, Options, Session};
 
 /// The event the installing screen listens to. Its payload is an `Event`.
 pub const INSTALL_EVENT: &str = "install-event";
-/// Where people can tip TEKNAL. With `INSTAGRAM_PAGE`, the only web pages
-/// the app opens, and only when asked to; the screens can't hand it any
-/// other address.
+/// The fixed destination for the app's tip button.
 pub const TIP_PAGE: &str = "https://ko-fi.com/teknal";
 /// Where people can ask TEKNAL for help.
 pub const INSTAGRAM_PAGE: &str = "https://instagram.com/DJ_TEKNAL";
+const RELEASES_PAGE: &str = "https://github.com/teknal-studio/y2-installer/releases";
 /// Sent when the user tries to quit while the player is being written.
 pub const QUIT_ASKED: &str = "quit-asked";
 
@@ -32,7 +35,7 @@ fn flasher(app: &AppHandle) -> Result<Box<dyn Flasher>, Error> {
         return Ok(Box::new(dev::fake_flasher(&how)));
     }
     let resources = app.path().resource_dir().map_err(|_| Error::NoFlasher)?;
-    Ok(Box::new(MacFlasher::locate(&resources)?))
+    Ok(Box::new(NativeFlasher::locate(&resources)?))
 }
 
 /// The kit of the release with this tag, or of the latest.
@@ -136,9 +139,12 @@ pub async fn install(
         let _ = app.emit(INSTALL_EVENT, event);
     };
     let opts = Options { logo: logo.map(PathBuf::from), ..Options::new(dirs) };
-    install::install(&session, opts, flasher.as_ref(), kit(tag), &report)
+    let result = install::install(&session, opts, flasher.as_ref(), kit(tag), &report)
         .await
-        .map_err(|e| e.failure())
+        .map_err(|e| e.failure());
+    #[cfg(windows)]
+    exit_if_finished(&app, &session);
+    result
 }
 
 /// Write a ready-to-flash ROM zip to the player, as it is. Reported like
@@ -154,9 +160,12 @@ pub async fn flash_zip(
     let report = |event: Event| {
         let _ = app.emit(INSTALL_EVENT, event);
     };
-    install::flash_zip(&session, Options::new(dirs), flasher.as_ref(), Path::new(&path), &report)
+    let result = install::flash_zip(&session, Options::new(dirs), flasher.as_ref(), Path::new(&path), &report)
         .await
-        .map_err(|e| e.failure())
+        .map_err(|e| e.failure());
+    #[cfg(windows)]
+    exit_if_finished(&app, &session);
+    result
 }
 
 /// The kit's releases, newest first, to pick one to install.
@@ -182,7 +191,14 @@ pub fn player_ready(session: State<'_, Arc<Session>>) {
 fn open_page(page: &'static str) {
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("/usr/bin/open").arg(page).spawn();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::ptr::null;
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let url: Vec<u16> = page.encode_utf16().chain([0]).collect();
+        unsafe { ShellExecuteW(std::ptr::null_mut(), null(), url.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = page;
 }
 
@@ -198,6 +214,11 @@ pub fn open_instagram() {
     open_page(INSTAGRAM_PAGE);
 }
 
+#[tauri::command]
+pub fn open_release_page() {
+    open_page(RELEASES_PAGE);
+}
+
 /// False while the player is being written.
 #[tauri::command]
 pub fn can_quit(session: State<'_, Arc<Session>>) -> bool {
@@ -208,6 +229,22 @@ pub fn can_quit(session: State<'_, Arc<Session>>) -> bool {
 #[tauri::command]
 pub fn quit_anyway(app: AppHandle, session: State<'_, Arc<Session>>) {
     if !session.app_updating() {
+        #[cfg(windows)]
+        {
+            session.request_background_exit();
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
+            exit_if_finished(&app, &session);
+        }
+        #[cfg(not(windows))]
+        app.exit(0);
+    }
+}
+
+#[cfg(windows)]
+fn exit_if_finished(app: &AppHandle, session: &Session) {
+    if session.background_exit_pending() && !session.y2_running() {
         app.exit(0);
     }
 }

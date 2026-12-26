@@ -38,3 +38,103 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: node --test scripts/updater-manifest.test.mjs
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: astral-sh/setup-uv@v6
+      - run: choco install zstandard --yes --no-progress
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - name: Build the Windows setup EXE
+        run: |
+          $version = node -p "require('./package.json').version"
+          ./scripts/release-windows.ps1 -ReleaseTag "v$version"
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Smoke-test the installed app and helper
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $version = node -p "require('./package.json').version"
+          $installer = Resolve-Path "release/v$version/TEKNAL-STUDIO-Y2-Updater-$version-windows-x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP 'Y2 smoke 測試'
+          $setup = Start-Process $installer -ArgumentList "/S /D=$dir" -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)." }
+          try {
+            $helper = Join-Path $dir 'y2-flash/y2-flash.exe'
+            $uninstaller = Join-Path $dir 'uninstall.exe'
+            $lockPath = Join-Path $env:LOCALAPPDATA 'studio.teknal.y2-updater.install.lock'
+            $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'Write', 'None')
+            try {
+              $blockedSetup = Start-Process $installer -ArgumentList "/S /D=$dir" -PassThru -Wait
+              $blockedRemove = Start-Process $uninstaller -ArgumentList "/S _?=$dir" -PassThru -Wait
+              if ($blockedSetup.ExitCode -eq 0 -or $blockedRemove.ExitCode -eq 0) {
+                throw 'Setup or uninstall succeeded with an active Y2 install lock.'
+              }
+            } finally {
+              $lock.Dispose()
+            }
+            $output = & $helper 2>&1
+            if ($LASTEXITCODE -ne 2 -or -not ($output -match '^usage: y2-flash')) {
+              throw "Unexpected flasher usage result: $output"
+            }
+            $empty = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'Empty ROM 測試')
+            Push-Location $env:RUNNER_TEMP
+            try {
+              $output = & $helper --flash-cli $empty.FullName none.txt MT6582 2>&1
+              if ($LASTEXITCODE -ne 1 -or -not ($output -match '^\[RESULT\] 0 NO_IMAGE_FILES$') -or
+                  -not ($output -match '^\[LIBUSB\] path=.+ loaded=1$')) {
+                throw "Unexpected flasher result: $output"
+              }
+            } finally {
+              Pop-Location
+            }
+            $appExe = @(Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File |
+              Where-Object Name -ne 'uninstall.exe')
+            if ($appExe.Count -ne 1) { throw 'Expected one installed app executable.' }
+            $app = Start-Process $appExe[0].FullName -PassThru
+            try {
+              $deadline = [DateTime]::UtcNow.AddSeconds(30)
+              do {
+                if ($app.HasExited) { throw "Installed app exited with code $($app.ExitCode)." }
+                $app.Refresh()
+                if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                Start-Sleep -Milliseconds 200
+              } while ([DateTime]::UtcNow -lt $deadline)
+              if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No app window opened.' }
+            } finally {
+              if (-not $app.HasExited) {
+                $null = $app.CloseMainWindow()
+                if (-not $app.WaitForExit(5000)) {
+                  $app.Kill()
+                  $app.WaitForExit()
+                }
+              }
+            }
+          } finally {
+            $uninstaller = Join-Path $dir 'uninstall.exe'
+            $uninstall = Start-Process $uninstaller -ArgumentList '/S' -PassThru -Wait
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $dir 'y2-flash/y2-flash.exe'))) {
+              throw 'Uninstallation failed.'
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-setup
+          path: release/v*/*-windows-x64-setup.exe
+          if-no-files-found: error

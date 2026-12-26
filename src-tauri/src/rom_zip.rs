@@ -10,14 +10,10 @@ use std::path::Path;
 use zip::ZipArchive;
 
 use crate::error::Error;
+use crate::manifest::is_plain_filename;
 
 /// The scatter's name in every Y2 ROM.
 pub const SCATTER: &str = "MT6582_Android_scatter.txt";
-
-/// A plain file name: nothing that could lead out of the folder it goes in.
-fn plain(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0', ':'])
-}
 
 /// Open the zip and check every name in it. Returns it with its unpacked size.
 fn open(zip: &Path) -> Result<(ZipArchive<File>, u64), Error> {
@@ -28,7 +24,7 @@ fn open(zip: &Path) -> Result<(ZipArchive<File>, u64), Error> {
     let mut scatter = false;
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i).map_err(|_| bad("it is damaged"))?;
-        if !plain(entry.name()) {
+        if !is_plain_filename(entry.name()) {
             return Err(bad("it holds folders, and a ROM zip holds only files"));
         }
         scatter |= entry.name() == SCATTER;

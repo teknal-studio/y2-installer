@@ -19,9 +19,13 @@ rm -rf "$dest"
 git init -q "$dest"
 git -C "$dest" remote add origin "$repo"
 git -C "$dest" sparse-checkout init --no-cone
-git -C "$dest" sparse-checkout set \
-    '/src/' '/vendor/mtkclient/' '/requirements*.txt' '/LICENSE*' \
-    '/macos.spec' '/build_macos.sh' '/README.md'
+(
+    cd "$dest"
+    # Git Bash must pass these repository-relative patterns to native Git verbatim.
+    MSYS2_ARG_CONV_EXCL='*' git sparse-checkout set \
+        '/src/' '/vendor/mtkclient/' '/requirements*.txt' '/LICENSE*' \
+        '/macos.spec' '/build_macos.sh' '/README.md'
+)
 git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$commit"
 git -C "$dest" checkout -q FETCH_HEAD
 

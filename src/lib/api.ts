@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** What the user is told when something can't be done. */
-export type Failure = { title: string; body: string; can_retry: boolean };
+export type Failure = { title: string; body: string; can_retry: boolean; release_help?: boolean };
 
 /** The parts of an install, in order. All but `connect` are lines on the installing screen. */
 export type Step = "firmware" | "build" | "logo" | "connect" | "flash";
@@ -91,6 +91,10 @@ export function openTipPage(): Promise<void> {
 /** Open TEKNAL's Instagram in the user's browser. The app knows the address. */
 export function openInstagram(): Promise<void> {
   return invoke<void>("open_instagram");
+}
+
+export function openReleasePage(): Promise<void> {
+  return invoke<void>("open_release_page");
 }
 
 /** The user tried to quit while the Y2 is being written. */

@@ -44,6 +44,8 @@ pub struct Failure {
     pub body: String,
     /// Whether "Try again" is worth offering.
     pub can_retry: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub release_help: bool,
 }
 
 impl Error {
@@ -52,6 +54,12 @@ impl Error {
             title: title.to_string(),
             body: body.to_string(),
             can_retry,
+            release_help: false,
+        };
+        #[cfg(windows)]
+        let release_help = |title, body, can_retry| Failure {
+            release_help: true,
+            ..say(title, body, can_retry)
         };
         let stopped = |code: &str| {
             say(
@@ -64,6 +72,13 @@ impl Error {
         };
         match self {
             Error::Flash(code) => match code.as_str() {
+                #[cfg(windows)]
+                "DETECT_TIMEOUT" => release_help(
+                    "We couldn't see your Y2",
+                    "Check that the Y2 is off and try another USB port with its original cable. If Windows shows a device setup error, check the USB setup instructions on the release page.",
+                    true,
+                ),
+                #[cfg(not(windows))]
                 "DETECT_TIMEOUT" => say(
                     "We couldn't see your Y2",
                     "Check that it's turned off, that the cable is the one that came with it, and try another USB port.",
@@ -74,6 +89,19 @@ impl Error {
                     "Unplug it, press the pinhole once, and try again with the Y2 turned off.",
                     true,
                 ),
+                #[cfg(windows)]
+                "ROOT_REQUIRED" | "USB_DRIVER_MISSING" | "DRIVER_NOT_INSTALLED" | "DRIVER_REQUIRED" => release_help(
+                    "Windows couldn't open your Y2",
+                    "Check the Windows USB setup instructions on the release page. Reconnect your Y2 when setup is complete, then try again.",
+                    true,
+                ),
+                #[cfg(windows)]
+                "USB_LIBRARY_UNAVAILABLE" => release_help(
+                    "This copy of the app couldn't load its USB library",
+                    "Download the Windows setup file from the release page and reinstall the app.",
+                    false,
+                ),
+                #[cfg(not(windows))]
                 "ROOT_REQUIRED" => say(
                     "Your Mac wouldn't let us write to the Y2",
                     "Try again and enter your Mac password when asked.",
@@ -111,7 +139,7 @@ impl Error {
                 // in tenths of a GB, rounded up: freeing what we say is enough
                 let tenths = need.saturating_sub(*free).div_ceil(100_000_000).max(1);
                 say(
-                    "Not enough room on this Mac",
+                    if cfg!(windows) { "Not enough room on this PC" } else { "Not enough room on this Mac" },
                     &format!("Free up {}.{} GB and try again.", tenths / 10, tenths % 10),
                     true,
                 )

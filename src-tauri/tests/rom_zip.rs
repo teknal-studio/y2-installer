@@ -73,6 +73,16 @@ fn refuses_a_name_that_is_a_path() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn refuses_device_names_and_file_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    for bad in ["NUL.bin", "lpt².img", "aux .img", "scatter.txt.", "boot.img "] {
+        let zip = make_zip(dir.path(), &[(SCATTER, b"scatter"), (bad, b"data")]);
+        assert!(matches!(size(&zip), Err(Error::BadZip(_))), "{bad}");
+    }
+}
+
 #[test]
 fn refuses_a_file_that_is_not_a_zip() {
     let dir = tempfile::tempdir().unwrap();

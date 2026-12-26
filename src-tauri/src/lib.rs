@@ -17,6 +17,7 @@ pub const APP_NAME: &str = "TEKNAL STUDIO Y2 Updater";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     use std::sync::Arc;
+    #[cfg(target_os = "macos")]
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
@@ -38,6 +39,7 @@ pub fn run() {
             commands::player_ready,
             commands::open_tip_page,
             commands::open_instagram,
+            commands::open_release_page,
             commands::can_quit,
             commands::quit_anyway,
         ])
@@ -45,25 +47,29 @@ pub fn run() {
         // Mac, with no chance to ask first, and Cmd+Q goes with it.
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            app_update::check_at_launch(app.handle())?;
+            {
+                app_update::check_at_launch(app.handle())?;
 
-            let quit = MenuItemBuilder::with_id(QUIT, format!("Quit {APP_NAME}"))
-                .accelerator("CmdOrCtrl+Q")
-                .build(app)?;
-            let about = SubmenuBuilder::new(app, APP_NAME)
-                .about(None)
-                .separator()
-                .hide()
-                .hide_others()
-                .show_all()
-                .separator()
-                .item(&quit)
-                .build()?;
-            let window = SubmenuBuilder::new(app, "Window")
-                .minimize()
-                .close_window()
-                .build()?;
-            app.set_menu(MenuBuilder::new(app).items(&[&about, &window]).build()?)?;
+                let quit = MenuItemBuilder::with_id(QUIT, format!("Quit {APP_NAME}"))
+                    .accelerator("CmdOrCtrl+Q")
+                    .build(app)?;
+                let about = SubmenuBuilder::new(app, APP_NAME)
+                    .about(None)
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator()
+                    .item(&quit)
+                    .build()?;
+                let window = SubmenuBuilder::new(app, "Window")
+                    .minimize()
+                    .close_window()
+                    .build()?;
+                app.set_menu(MenuBuilder::new(app).items(&[&about, &window]).build()?)?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -83,9 +89,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let session = window.state::<Arc<install::Session>>();
+                #[cfg(windows)]
+                let may_close = || session.prepare_exit();
+                #[cfg(not(windows))]
+                let may_close = || session.can_quit();
                 if session.app_updating() {
                     api.prevent_close();
-                } else if !session.can_quit() {
+                } else if !may_close() {
                     api.prevent_close();
                     let _ = window.emit(commands::QUIT_ASKED, ());
                 }
@@ -102,9 +112,13 @@ pub fn run() {
             api, code: None, ..
         } => {
             let session = app.state::<Arc<install::Session>>();
+            #[cfg(windows)]
+            let may_exit = || session.prepare_exit();
+            #[cfg(not(windows))]
+            let may_exit = || session.can_quit();
             if session.app_updating() {
                 api.prevent_exit();
-            } else if !session.can_quit() {
+            } else if !may_exit() {
                 api.prevent_exit();
                 let _ = app.emit(commands::QUIT_ASKED, ());
             }

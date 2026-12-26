@@ -1,7 +1,6 @@
 //! The whole install as one run: fetch, build, logo, flash, with progress.
 //! A local server stands in for the release, a recorder for the flasher.
 //! Synthetic files only, never firmware.
-#![cfg(unix)]
 mod common;
 
 use std::collections::HashMap;
@@ -445,7 +444,8 @@ async fn no_space_fails_before_any_download() {
     assert!(flasher.flashes.lock().unwrap().is_empty());
     let events = w.events();
     let f = failure(events.last().unwrap());
-    assert_eq!(f.title, "Not enough room on this Mac");
+    let expected = if cfg!(windows) { "Not enough room on this PC" } else { "Not enough room on this Mac" };
+    assert_eq!(f.title, expected);
     assert_eq!(f.body, "Free up 1.5 GB and try again.");
 }
 
@@ -676,11 +676,23 @@ async fn a_second_copy_of_the_app_cannot_install_at_the_same_time() {
     let cache = w.options().dirs.cache;
     fs::create_dir_all(&cache).unwrap();
     // what the other copy holds while it installs
+    #[cfg(windows)]
+    let theirs = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut lock = cache.as_os_str().to_os_string();
+        lock.push(".install.lock");
+        fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(lock).unwrap()
+    };
+    #[cfg(not(windows))]
     let theirs = fs::File::create(cache.join("install.lock")).unwrap();
+    #[cfg(not(windows))]
     theirs.try_lock().unwrap();
 
     let flasher = w.recorder(good_run());
     let r = w.run(w.options(), &flasher).await;
+    #[cfg(windows)]
+    assert!(matches!(r, Err(Error::OtherFlasher)), "{r:?}");
+    #[cfg(not(windows))]
     assert!(matches!(r, Err(Error::AlreadyRunning)), "{r:?}");
     assert!(flasher.flashes.lock().unwrap().is_empty());
     assert!(!w.options().dirs.work.join("flash").exists(), "touched the files to flash");
@@ -856,12 +868,20 @@ fn no_preview_of_a_file_that_is_not_an_image() {
 fn what_the_user_is_told() {
     let flash = |code: &str| Error::Flash(code.into()).failure();
     assert_eq!(flash("DETECT_TIMEOUT").title, "We couldn't see your Y2");
+    #[cfg(not(windows))]
     assert_eq!(
         flash("DETECT_TIMEOUT").body,
         "Check that it's turned off, that the cable is the one that came with it, and try another USB port."
     );
     assert_eq!(flash("CONNECTION_FAILED").title, "The Y2 dropped the connection");
+    #[cfg(not(windows))]
     assert_eq!(flash("ROOT_REQUIRED").title, "Your Mac wouldn't let us write to the Y2");
+    #[cfg(windows)]
+    {
+        assert!(flash("DETECT_TIMEOUT").body.contains("original cable"));
+        assert_eq!(flash("USB_DRIVER_MISSING").title, "Windows couldn't open your Y2");
+        assert!(!flash("USB_LIBRARY_UNAVAILABLE").can_retry);
+    }
     assert_eq!(flash("MTK_OUTPUT_STALLED").title, "The install stopped");
     assert_eq!(
         flash("MTK_OUTPUT_STALLED").body,
@@ -1109,6 +1129,7 @@ fn events_reach_the_screens_in_the_shape_they_expect() {
 /// `Y2_STOCK_ZIP`, and optionally `Y2_LOGO`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
+#[cfg(unix)]
 async fn the_real_kit_and_flasher_by_hand() {
     use y2_updater::flasher::MacFlasher;
     let kit = PathBuf::from(std::env::var("Y2_KIT_DIR").expect("set Y2_KIT_DIR"));

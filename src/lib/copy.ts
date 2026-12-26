@@ -132,6 +132,7 @@ export const versions = {
 
 export const quitGuard = {
   warning: "Your Y2 is being written. Quitting now can leave it unable to start.",
+  windowsWarning: "Your Y2 is being written. If you quit, the app will finish writing in the background. Keep the Y2 plugged in and leave the PC on.",
   stay: "Keep going",
   leave: "Quit anyway",
 } as const;
