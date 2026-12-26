@@ -65,6 +65,51 @@ the public release assets are reachable without credentials.
 Existing copies without the desktop updater need a one-time DMG install to
 enter the update channel.
 
+### Windows 11 x64
+
+Download `TEKNAL-STUDIO-Y2-Updater-<version>-windows-x64-setup.exe` from
+[GitHub Releases](https://github.com/teknal-studio/y2-installer/releases) and
+run it. Open TEKNAL STUDIO Y2 Updater from the Start menu. The setup file
+includes the flashing helper and can download WebView2 if Windows needs it.
+To upgrade, close the app after any Y2 installation finishes and run the
+newer setup file. To uninstall, use **Settings → Apps → Installed apps**.
+
+If the app can't see your Y2, check that it's powered off, use the original
+USB cable, and try another USB port. If Windows shows a device setup error
+when you connect it, check the release notes for the USB setup tested for
+that version.
+
+#### Building the Windows release
+
+Use a Windows x64 machine with PowerShell 7, Git for Windows, uv, the Rust
+MSVC toolchain, Visual Studio C++ Build Tools, Node 22 or newer, and pnpm.
+Build from the same revision and version as the matching Mac release. Use the
+stable tag for that source, which must match the three app version files.
+
+```powershell
+pnpm install --frozen-lockfile
+$version = node -p "require('./package.json').version"
+pwsh -File scripts/release-windows.ps1 -ReleaseTag "v$version"
+```
+
+The script stages one EXE under `release/v<version>/` and prints its SHA-256.
+For a signed build, put the Windows SDK's `signtool.exe` on PATH and supply
+the signing certificate thumbprint using `WINDOWS_SIGNING_THUMBPRINT`. The
+certificate's private key stays in the Windows signing environment.
+
+Before publishing, install the staged EXE on a clean Windows 11 x64 system
+with a standard user account. Check launch, paths containing spaces and
+non-ASCII characters, upgrade and uninstall. Record observed Windows prompts
+and any required signed USB driver setup. Verify timeout, close, retry and the
+write warning, then flash a physical Y2 and check that it boots with the
+default and a custom logo. Include the Windows version, signing status and
+verified setup steps in the release notes.
+
+Attach the tested EXE alongside the Mac DMG, archive, signature and
+`latest.json` on the matching stable release. Verify the EXE download and
+hash while signed out, and check the macOS updater links before making the
+release latest.
+
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.

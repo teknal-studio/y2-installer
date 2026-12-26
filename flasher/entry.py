@@ -163,6 +163,13 @@ def flash_cli() -> None:
 
 
 def main() -> None:
+    if os.name == "nt":
+        # The app reads both redirected streams as UTF-8, including paths
+        # that cannot be written with the current Windows ANSI code page.
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
     from src import quiet_subprocess, runtime_guard
 
     quiet_subprocess.install()

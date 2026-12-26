@@ -151,11 +151,28 @@ fn check(m: &Manifest) -> Result<(), String> {
 
 /// A plain file name: nothing that could lead out of the folder it goes in.
 fn file_name(name: &str) -> Result<(), String> {
-    let plain = !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', '\0', ':']);
-    if plain { Ok(()) } else { Err(format!("{name:?} isn't a plain file name")) }
+    if is_plain_filename(name) { Ok(()) } else { Err(format!("{name:?} isn't a plain file name")) }
+}
+
+pub(crate) fn is_plain_filename(name: &str) -> bool {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0', ':']) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        // Windows interprets these as device paths even when a directory and
+        // extension are supplied. Trailing dots and spaces also alias names.
+        let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+            || name.ends_with(['.', ' '])
+            || name.contains(|c: char| c.is_ascii_control() || "<>\"|?*".contains(c))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn sha256(s: &str) -> Result<(), String> {

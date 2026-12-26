@@ -237,7 +237,7 @@
 
 {#if quitAsked}
   <Dialog
-    message={quitGuard.warning}
+    message={navigator.userAgent.includes("Windows") ? quitGuard.windowsWarning : quitGuard.warning}
     main={{ label: quitGuard.stay, pick: () => (quitAsked = false) }}
     other={{ label: quitGuard.leave, pick: quitAnyway }}
   />

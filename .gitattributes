@@ -1,0 +1,2 @@
+flasher/fetch.sh text eol=lf
+flasher/PIN text eol=lf

@@ -25,6 +25,19 @@ the machine it runs on. The app's own build needs that folder to exist.
 Measured on 2026-12-02 (Apple silicon): 117 MB, of which 54 MB is mtkclient's
 `Loader` folder.
 
+On Windows x64, run `pwsh -File flasher/build.ps1` with Git for Windows and uv
+on PATH. The Windows build uses the same pin and Python requirements. It
+produces `y2-flash.exe` with its `_internal` folder beside it. The x64
+`libusb-1.0.dll` from the pinned mtkclient tree goes in `_internal`, where the
+engine's bundle lookup can load it. The setup file ships this user-mode
+library and the QtCore runtime. USB device drivers are handled by Windows
+and the release-specific setup instructions.
+
+To smoke-test the Windows helper without a Y2, run it with no arguments and
+check for usage output and exit code 2. Then run it with `--flash-cli`, the
+path to an empty folder, `none.txt`, and `MT6582`. Expect `[LIBUSB]` with
+`loaded=1`, `[RESULT] 0 NO_IMAGE_FILES`, and exit code 1.
+
 ## What is in it
 
 `entry.py` is the `--flash-cli` and `--mtk-reset` branches of `main()` in

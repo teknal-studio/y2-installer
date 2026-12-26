@@ -12,6 +12,7 @@ vi.mock("./api", () => ({
   playerReady: vi.fn(),
   openTipPage: vi.fn(),
   openInstagram: vi.fn(),
+  openReleasePage: vi.fn(),
   onQuitAsked: vi.fn(),
   quitAnyway: vi.fn(),
 }));
@@ -358,9 +359,7 @@ describe("the installing screen", () => {
     await waitFor(() => expect(onQuitAsked).toHaveBeenCalled());
     askToQuit();
     let dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(
-      "Your Y2 is being written. Quitting now can leave it unable to start.",
-    );
+    expect(dialog).toHaveTextContent("Your Y2 is being written.");
     // the safe answer is the one already under the user's finger
     expect(within(dialog).getByRole("button", { name: "Keep going" })).toHaveFocus();
     await user.click(within(dialog).getByRole("button", { name: "Keep going" }));
@@ -371,6 +370,22 @@ describe("the installing screen", () => {
     dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Quit anyway" }));
     expect(quitAnyway).toHaveBeenCalledOnce();
+  });
+
+  test("a USB setup failure links to the releases page", async () => {
+    const user = userEvent.setup();
+    await start();
+    say({
+      type: "failed",
+      data: {
+        title: "Windows couldn't open your Y2",
+        body: "Check the Windows USB setup instructions on the release page.",
+        can_retry: true,
+        release_help: true,
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Open GitHub Releases" }));
+    expect(api.openReleasePage).toHaveBeenCalledOnce();
   });
 
   test("stops_listening_when_it_goes_away", async () => {

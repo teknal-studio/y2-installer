@@ -1,16 +1,24 @@
 //! Driving the flasher: reading its lines, running it, stopping it.
 //! No test starts the real tool; shell scripts stand in for it.
-#![cfg(unix)]
 
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use y2_updater::error::Error;
 use y2_updater::flasher::{
-    is_busy_name, parse_line, BusyProgram, FakeFlasher, FlashEvent, Flasher, MacFlasher,
+    is_busy_name, parse_line, FakeFlasher, FlashEvent, Flasher,
 };
+
+#[cfg(unix)]
+use y2_updater::flasher::{BusyProgram, MacFlasher};
 
 const OLD_NO_IMAGES: &str = include_str!("../../docs/flasher-output/2026-12-02-no-image-files.txt");
 const OLD_WAITING: &str = include_str!("../../docs/flasher-output/2026-12-02-waiting-no-device.txt");
@@ -196,6 +204,7 @@ fn recorded_waiting_run_of_the_bundled_flasher_stays_at_please_wait() {
 /// take over a second: long enough to trip a test's wait timer. A script
 /// that `sh` only reads is not checked, so the launcher is the one program
 /// and it is written once.
+#[cfg(unix)]
 fn launcher() -> PathBuf {
     static LAUNCHER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     LAUNCHER
@@ -217,10 +226,12 @@ fn launcher() -> PathBuf {
 
 /// A stand-in flasher: a shell script in its own folder, which is also the
 /// ROM folder it is handed.
+#[cfg(unix)]
 struct Tool {
     dir: tempfile::TempDir,
 }
 
+#[cfg(unix)]
 impl Tool {
     fn new(body: &str) -> Tool {
         let dir = tempfile::tempdir().unwrap();
@@ -243,6 +254,7 @@ impl Tool {
     }
 }
 
+#[cfg(unix)]
 fn alive(pid: i32) -> bool {
     // signal 0 only asks whether the process exists
     unsafe { libc::kill(pid, 0) == 0 }
@@ -250,6 +262,7 @@ fn alive(pid: i32) -> bool {
 
 /// Dead and collected. A killed process whose parent has also gone takes a
 /// moment to be collected by the system, so look for up to two seconds.
+#[cfg(unix)]
 fn gone(pid: i32) -> bool {
     let until = Instant::now() + Duration::from_secs(2);
     while alive(pid) {
@@ -261,6 +274,7 @@ fn gone(pid: i32) -> bool {
     true
 }
 
+#[cfg(unix)]
 fn pids(file: &Path) -> Vec<i32> {
     fs::read_to_string(file).unwrap().split_whitespace().map(|p| p.parse().unwrap()).collect()
 }
@@ -272,6 +286,7 @@ fn flash_code(r: Result<(), Error>) -> String {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn events_arrive_in_order() {
     let tool = Tool::new(
@@ -292,6 +307,7 @@ fn events_arrive_in_order() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn the_tool_is_given_the_rom_the_scatter_and_the_chip() {
     let tool = Tool::new("echo \"[LOG] $1|$2|$3|$4\"\necho '[RESULT] 1 FLASH_OK'");
@@ -304,6 +320,7 @@ fn the_tool_is_given_the_rom_the_scatter_and_the_chip() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn lines_on_stderr_are_read_too() {
     let tool = Tool::new("echo '[STEP] DETECT' >&2\nsleep 0.2\necho '[RESULT] 1 FLASH_OK'");
@@ -312,6 +329,7 @@ fn lines_on_stderr_are_read_too() {
     assert_eq!(steps(&seen), ["DETECT"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_result_is_the_flashers_own_code() {
     let tool = Tool::new("echo '[RESULT] 0 NO_IMAGE_FILES'\nexit 1");
@@ -319,6 +337,7 @@ fn a_failed_result_is_the_flashers_own_code() {
     assert_eq!(flash_code(r), "NO_IMAGE_FILES");
 }
 
+#[cfg(unix)]
 #[test]
 fn process_without_a_result_is_a_failure() {
     let tool = Tool::new("echo '[STEP] DETECT'\necho '[PROGRESS] 50'\nexit 0");
@@ -327,6 +346,7 @@ fn process_without_a_result_is_a_failure() {
     assert_eq!(progress(&seen), [50]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_that_waits_forever_is_stopped_and_reported_as_detect_timeout() {
     let tool = Tool::new(
@@ -345,6 +365,7 @@ fn a_tool_that_waits_forever_is_stopped_and_reported_as_detect_timeout() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_old_tools_waiting_value_does_not_stop_the_timer() {
     let tool = Tool::new("echo '[STEP] WAITING'\necho '[PROGRESS] 8'\nsleep 60");
@@ -352,6 +373,7 @@ fn the_old_tools_waiting_value_does_not_stop_the_timer() {
     assert_eq!(flash_code(r), "DETECT_TIMEOUT");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_tool_that_ignores_the_polite_signal_is_killed() {
     let tool = Tool::new("trap '' TERM\necho '[STEP] PLEASE_WAIT'\necho $$ > \"$(dirname \"$0\")/pids\"\nsleep 60");
@@ -366,6 +388,7 @@ fn a_tool_that_ignores_the_polite_signal_is_killed() {
 
 /// Quitting the app while it waits for a player must not leave a flasher
 /// behind: it would wait for hours and write the next Y2 plugged in, unseen.
+#[cfg(unix)]
 #[test]
 fn a_waiting_flasher_can_be_stopped_from_outside() {
     let tool = Tool::new("echo '[STEP] PLEASE_WAIT'\necho $$ > \"$(dirname \"$0\")/pids\"\nsleep 60");
@@ -390,6 +413,7 @@ fn a_waiting_flasher_can_be_stopped_from_outside() {
     stopper.stop();
 }
 
+#[cfg(unix)]
 #[test]
 fn the_timer_is_off_once_flashing_starts() {
     let tool = Tool::new(
@@ -399,6 +423,7 @@ fn the_timer_is_off_once_flashing_starts() {
     assert!(r.is_ok(), "{r:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_helper_left_running_after_the_result_does_not_hang_the_app() {
     // the helper keeps the output open; the result has already come
@@ -414,6 +439,7 @@ fn a_helper_left_running_after_the_result_does_not_hang_the_app() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn locate_finds_the_flasher_in_the_apps_resources() {
     let dir = tempfile::tempdir().unwrap();
@@ -424,6 +450,7 @@ fn locate_finds_the_flasher_in_the_apps_resources() {
     assert!(MacFlasher::locate(dir.path()).is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn locate_fails_when_the_sidecar_is_missing() {
     let dir = tempfile::tempdir().unwrap();
@@ -456,6 +483,7 @@ fn busy_program_names() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn quit_leaves_alone_anything_that_is_not_a_busy_program() {
     let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
@@ -498,6 +526,7 @@ fn the_fake_flasher_replays_its_script() {
 
 /// By hand, with the real bundled flasher (`flasher/build.sh`) and no player
 /// attached: `cargo test --test flasher -- --ignored --nocapture`.
+#[cfg(unix)]
 #[test]
 #[ignore]
 fn the_bundled_flasher_by_hand() {
